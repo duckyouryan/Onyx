@@ -5,6 +5,7 @@
 - Проверены SSH, Theos, чип Wi-Fi и узлы Bluetooth.
 - Пустое приложение `com.fuckyouryan.onyx` собрано (armv7 + arm64, min iOS 9.0) и поставлено.
 - Захват HCI: BD_ADDR прочитан, стек возвращён.
+- HID: thinkcentre видит `Onyx Keyboard` и `Onyx Mouse`, тестовые отчёты доходят.
 
 ## Проверено на железе
 
@@ -14,12 +15,13 @@
 - Bluetooth IORegistry: `uart3@2800000/bluetooth`, `compatible=bluetooth,n88`, скорость 3000000, BD_ADDR `20:7D:74:58:4E:49`.
 - HCI Read Local Version: Broadcom (`0x000F`), HCI/LMP 3.0, revision `0x00DD`, LMP subversion `0x610D`. Read BD_ADDR совпал с IORegistry. HCI Reset status `0x00`.
 - После захвата `BTServer` снова запущен, SSH по Wi-Fi жив. Откат launchd пережил закрытие SSH в сухом прогоне.
+- HID на Debian 13 / BlueZ 5.82: сопряжение Just Works, узлы `Onyx Keyboard` и `Onyx Mouse`. Пришли `KEY_A` и `REL_X` 32. Стек после теста возвращён.
 - `uiopen` есть, `open` нет.
 - `dpkg -i` по Wi-Fi, `uiopen onyx://` запустил `/Applications/Onyx.app/Onyx` от `mobile`. Крэшей нет. Бинарь: armv7 + arm64, `LC_VERSION_MIN_IPHONEOS` 9.0.
 
 ## Дальше
 
-1. HID: thinkcentre видит клавиатуру и мышь, тестовые отчёты доходят.
+1. Демон `onyxd`, приложение, главный экран.
 
 ## Допущения
 
