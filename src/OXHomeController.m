@@ -1,6 +1,7 @@
 #import "OXHomeController.h"
 
 #import "OXKeyboardView.h"
+#import "OXTouchpadView.h"
 
 #import <string.h>
 #import <sys/socket.h>
@@ -24,7 +25,11 @@ static UIColor *OXColor(int rgb)
 @property (nonatomic, assign) BOOL readerStop;
 @property (nonatomic, copy) NSString *mode;
 @property (nonatomic, strong) OXKeyboardView *keyboard;
+@property (nonatomic, strong) OXTouchpadView *touchpad;
+@property (nonatomic, strong) UIButton *menuButton;
+@property (nonatomic, strong) UIView *menu;
 @property (nonatomic, assign) BOOL forceKeyboard;
+@property (nonatomic, assign) BOOL connected;
 @end
 
 @implementation OXHomeController
@@ -86,7 +91,25 @@ static UIColor *OXColor(int rgb)
 	self.keyboard.sendConsumer = ^(int usage) {
 		[weakSelf sendLine:[NSString stringWithFormat:@"cons %d", usage]];
 	};
+	self.keyboard.touchIDTapped = ^{
+		[weakSelf toggleMenu];
+	};
 	[self.view addSubview:self.keyboard];
+
+	self.touchpad = [[OXTouchpadView alloc] initWithFrame:CGRectZero];
+	self.touchpad.hidden = YES;
+	self.touchpad.sendPad = ^(int buttons, int dx, int dy, int wheel, int pan) {
+		[weakSelf sendLine:[NSString stringWithFormat:@"pad %d %d %d %d %d", buttons, dx, dy, wheel, pan]];
+	};
+	[self.view addSubview:self.touchpad];
+
+	self.menuButton = [UIButton buttonWithType:UIButtonTypeCustom];
+	self.menuButton.hidden = YES;
+	self.menuButton.backgroundColor = OXColor(0x202020);
+	self.menuButton.layer.borderColor = [UIColor whiteColor].CGColor;
+	self.menuButton.layer.borderWidth = 2.0;
+	[self.menuButton addTarget:self action:@selector(toggleMenu) forControlEvents:UIControlEventTouchUpInside];
+	[self.view addSubview:self.menuButton];
 }
 
 - (UILabel *)labelWithSize:(CGFloat)size
@@ -136,7 +159,24 @@ static UIColor *OXColor(int rgb)
 	y += bh + pad;
 	self.statusLabel.font = [UIFont systemFontOfSize:bodySize];
 	self.statusLabel.frame = CGRectMake(pad, y, w, b.size.height - y - pad);
-	self.keyboard.frame = b;
+	BOOL session = self.forceKeyboard || self.connected;
+	BOOL keys = session && ![self.mode isEqualToString:@"trackpad"];
+	BOOL track = session && ![self.mode isEqualToString:@"keyboard"];
+	CGFloat kh = keys ? [OXKeyboardView heightForWidth:b.size.width screenHeight:b.size.height] : 0;
+	self.keyboard.hidden = !keys;
+	self.keyboard.frame = CGRectMake(0, b.size.height - kh, b.size.width, kh);
+	self.touchpad.hidden = !track;
+	self.touchpad.frame = CGRectMake(0, 0, b.size.width, track ? b.size.height - kh : 0);
+	CGFloat side = MAX(36.0, b.size.width / 16.0);
+	self.menuButton.hidden = !session || keys;
+	self.menuButton.frame = CGRectMake(b.size.width - side - 12.0, b.size.height - side - 12.0, side, side);
+	self.menuButton.layer.cornerRadius = side / 2.0;
+	if (session) {
+		[self.view bringSubviewToFront:self.touchpad];
+		[self.view bringSubviewToFront:self.keyboard];
+		[self.view bringSubviewToFront:self.menuButton];
+		if (self.menu) [self.view bringSubviewToFront:self.menu];
+	}
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -252,18 +292,65 @@ static UIColor *OXColor(int rgb)
 	else if ([line isEqualToString:@"state pairing"]) self.statusLabel.text = @"Сопряжение";
 	else if ([line isEqualToString:@"state connected"]) {
 		self.statusLabel.text = @"Подключено";
+		self.connected = YES;
 		[self showKeyboard:YES];
 	}
-	else if ([line isEqualToString:@"state idle"]) self.statusLabel.text = @"Отключено";
+	else if ([line isEqualToString:@"state idle"]) {
+		self.statusLabel.text = @"Отключено";
+		self.connected = NO;
+		self.forceKeyboard = NO;
+		self.keyboard.hidden = YES;
+		self.touchpad.hidden = YES;
+		self.menuButton.hidden = YES;
+	}
 	else if ([line hasPrefix:@"state error"]) self.statusLabel.text = [NSString stringWithFormat:@"Ошибка Bluetooth: %@", [line substringFromIndex:MIN(12, line.length)]];
 }
 
 - (void)showKeyboard:(BOOL)show
 {
 	self.forceKeyboard = show;
-	self.keyboard.hidden = !show;
 	self.keyboard.macLayout = ![[[NSUserDefaults standardUserDefaults] stringForKey:@"layout"] isEqualToString:@"windows"];
-	[self.view bringSubviewToFront:self.keyboard];
+	[self.view setNeedsLayout];
+}
+
+- (void)toggleMenu
+{
+	if (self.menu) {
+		[self.menu removeFromSuperview];
+		self.menu = nil;
+		return;
+	}
+	CGRect b = self.view.bounds;
+	UIView *menu = [[UIView alloc] initWithFrame:CGRectMake(b.size.width * 0.2, b.size.height * 0.3, b.size.width * 0.6, b.size.height * 0.4)];
+	menu.backgroundColor = OXColor(0x202020);
+	menu.layer.cornerRadius = 8.0;
+	NSArray *items = @[ @[@"Клавиатура", @"keyboard"], @[@"Тачпад", @"trackpad"], @[@"Оба", @"both"], @[@"Отключиться", @"stop"] ];
+	CGFloat h = menu.bounds.size.height / items.count;
+	for (NSUInteger i = 0; i < items.count; i++) {
+		UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+		button.frame = CGRectMake(0, h * i, menu.bounds.size.width, h);
+		[button setTitle:items[i][0] forState:UIControlStateNormal];
+		[button setTitleColor:OXColor(0xCFCFCF) forState:UIControlStateNormal];
+		button.accessibilityLabel = items[i][1];
+		[button addTarget:self action:@selector(menuTapped:) forControlEvents:UIControlEventTouchUpInside];
+		[menu addSubview:button];
+	}
+	[self.view addSubview:menu];
+	self.menu = menu;
+}
+
+- (void)menuTapped:(UIButton *)button
+{
+	[self.menu removeFromSuperview];
+	self.menu = nil;
+	if ([button.accessibilityLabel isEqualToString:@"stop"]) {
+		[self sendLine:@"stop"];
+		return;
+	}
+	self.mode = button.accessibilityLabel;
+	[[NSUserDefaults standardUserDefaults] setObject:self.mode forKey:@"mode"];
+	[self refreshModes];
+	[self.view setNeedsLayout];
 }
 
 - (void)saveLayoutShots

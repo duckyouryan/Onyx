@@ -77,6 +77,8 @@ static int have_key;
 static int sent_test;
 static int reports_sent;
 static int report_ticks;
+static uint16_t cmd_done;
+static int cmd_status = -1;
 static int client_fd = -1;
 static int test_bursts = 1;
 static int session_stop;
@@ -469,6 +471,7 @@ static void maybe_test_reports(void)
 		sent_test = 1;
 		printf("HID channels open\n");
 		ox_status("state connected");
+		if (!test_bursts) return;
 	}
 	if ((report_ticks++ % 5) != 0) return;
 	send_acl(intr->local, down, 10);
@@ -864,6 +867,8 @@ static void on_event(const uint8_t *p, int n)
 	printf("evt %02x len %u\n", code, p[1]);
 	if (code == 0x0e && n >= 6) {
 		opcode = (uint16_t)(p[3] | (p[4] << 8));
+		cmd_done = opcode;
+		cmd_status = p[5];
 		printf("complete %04x status %02x\n", opcode, p[5]);
 		if (opcode == 0x1005 && n >= 12 && p[5] == 0) {
 			acl_mtu = (uint16_t)(p[6] | (p[7] << 8));
@@ -874,6 +879,8 @@ static void on_event(const uint8_t *p, int n)
 	}
 	if (code == 0x0f && n >= 6) {
 		opcode = (uint16_t)(p[4] | (p[5] << 8));
+		cmd_done = opcode;
+		cmd_status = p[2];
 		printf("status %04x %02x\n", opcode, p[2]);
 		return;
 	}
@@ -1015,14 +1022,15 @@ static int pump(int timeout_ms)
 static int wait_cmd(uint16_t opcode, int ms)
 {
 	int left = ms;
+	cmd_done = 0;
+	cmd_status = -1;
 	while (left > 0) {
-		int before = rxlen;
-		(void)before;
-		if (pump(100) < 0) return -1;
-		left -= 100;
-		(void)opcode;
+		if (cmd_done == opcode) return cmd_status;
+		if (pump(50) < 0) return -1;
+		left -= 50;
 	}
-	return 0;
+	printf("timeout %04x\n", opcode);
+	return -1;
 }
 
 static void ox_status(const char *line)
@@ -1087,6 +1095,23 @@ static void handle_client_line(char *line)
 			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
 		}
 		if (intr) send_acl(intr->local, rpt, 10);
+	} else if (strncmp(line, "pad ", 4) == 0) {
+		int buttons, dx, dy, wheel, pan;
+		struct ch *intr = NULL;
+		int i;
+		uint8_t rpt[7];
+		if (sscanf(line + 4, "%d %d %d %d %d", &buttons, &dx, &dy, &wheel, &pan) != 5) return;
+		rpt[0] = 0xa1;
+		rpt[1] = 0x02;
+		rpt[2] = (uint8_t)buttons;
+		rpt[3] = (uint8_t)dx;
+		rpt[4] = (uint8_t)dy;
+		rpt[5] = (uint8_t)wheel;
+		rpt[6] = (uint8_t)pan;
+		for (i = 0; i < CH_MAX; i++) {
+			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
+		}
+		if (intr) send_acl(intr->local, rpt, 7);
 	} else if (strncmp(line, "cons ", 5) == 0) {
 		int usage;
 		struct ch *intr = NULL;

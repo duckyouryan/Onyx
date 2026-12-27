@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = Onyx
 
-Onyx_FILES = src/main.m src/OXAppDelegate.m src/OXHomeController.m src/OXKeyboardView.m
+Onyx_FILES = src/main.m src/OXAppDelegate.m src/OXHomeController.m src/OXKeyboardView.m src/OXTouchpadView.m
 Onyx_FRAMEWORKS = UIKit Foundation
 Onyx_CFLAGS = -fobjc-arc
 ifeq ($(THEOS_CURRENT_ARCH),armv7)

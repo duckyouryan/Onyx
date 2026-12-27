@@ -13,6 +13,8 @@ NAMES = [
 	"delete.left", "delete.right", "arrow.turn.down.left",
 	"arrow.left", "arrow.right", "arrow.up", "arrow.down",
 	"arrow.left.to.line", "arrow.right.to.line", "arrow.up.to.line", "arrow.down.to.line",
+	# No arrowtriangle.*.fill in sf-symbols/regular. These are outlines; main() keeps the outer contour.
+	"arrowtriangle.up", "arrowtriangle.down", "arrowtriangle.left", "arrowtriangle.right",
 	"touchid", "sun.min", "sun.max",
 	"backward", "playpause", "forward",
 	"speaker.wave.1", "speaker.wave.2", "speaker.wave.3", "speaker",
@@ -197,11 +199,32 @@ def fill(contours, minx, miny, vw, vh, size):
 	return bytes(buf)
 
 
+def contour_area(poly):
+	area = 0.0
+	n = len(poly)
+	for i in range(n):
+		x0, y0 = poly[i]
+		x1, y1 = poly[(i + 1) % n]
+		area += x0 * y1 - x1 * y0
+	return abs(area) * 0.5
+
+
+# arrowtriangle.up.fill does not exist. The regular glyph is a ring; the outer contour is the filled triangle.
+FILLED_OUTER = {
+	"arrowtriangle.up",
+	"arrowtriangle.down",
+	"arrowtriangle.left",
+	"arrowtriangle.right",
+}
+
+
 def main():
 	OUT.mkdir(parents=True, exist_ok=True)
 	for name in NAMES:
 		text = (SRC / (name + ".svg")).read_text()
 		contours, *box = parse_paths(text)
+		if name in FILLED_OUTER and len(contours) > 1:
+			contours = [max(contours, key=contour_area)]
 		png = fill(contours, *box, SIZE)
 		out = OUT / (name.replace(".", "_") + ".png")
 		write_png(out, SIZE, SIZE, png)
