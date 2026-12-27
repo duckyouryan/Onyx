@@ -14,6 +14,12 @@ static UIColor *OXColor(int rgb)
 	return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1.0];
 }
 
+static NSString *OXLoc(NSString *en, NSString *ru)
+{
+	NSString *lang = [[NSLocale preferredLanguages] firstObject];
+	return [lang hasPrefix:@"ru"] ? ru : en;
+}
+
 @interface OXHomeController () <UITextFieldDelegate>
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UITextField *nameField;
@@ -70,9 +76,9 @@ static UIColor *OXColor(int rgb)
 	if (self.nameField.text.length == 0) self.nameField.text = @"Onyx";
 	[self.view addSubview:self.nameField];
 
-	self.keyboardButton = [self modeButton:@"Клавиатура" value:@"keyboard"];
-	self.trackpadButton = [self modeButton:@"Тачпад" value:@"trackpad"];
-	self.bothButton = [self modeButton:@"Оба" value:@"both"];
+	self.keyboardButton = [self modeButton:OXLoc(@"Keyboard", @"Клавиатура") value:@"keyboard"];
+	self.trackpadButton = [self modeButton:OXLoc(@"Trackpad", @"Тачпад") value:@"trackpad"];
+	self.bothButton = [self modeButton:OXLoc(@"Both", @"Оба") value:@"both"];
 	[self.view addSubview:self.keyboardButton];
 	[self.view addSubview:self.trackpadButton];
 	[self.view addSubview:self.bothButton];
@@ -80,7 +86,7 @@ static UIColor *OXColor(int rgb)
 
 	self.statusLabel = [self labelWithSize:18];
 	self.statusLabel.numberOfLines = 0;
-	self.statusLabel.text = @"Запуск";
+	self.statusLabel.text = OXLoc(@"Starting", @"Запуск");
 	[self.view addSubview:self.statusLabel];
 
 	self.keyboard = [[OXKeyboardView alloc] initWithFrame:CGRectZero];
@@ -257,7 +263,7 @@ static UIColor *OXColor(int rgb)
 	strncpy(addr.sun_path, "/var/run/onyx.sock", sizeof(addr.sun_path) - 1);
 	if (fd < 0 || connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
 		if (fd >= 0) close(fd);
-		self.statusLabel.text = @"Ошибка Bluetooth: демон не запущен";
+		self.statusLabel.text = OXLoc(@"Bluetooth error: daemon not running", @"Ошибка Bluetooth: демон не запущен");
 		return;
 	}
 	self.sock = fd;
@@ -306,26 +312,26 @@ static UIColor *OXColor(int rgb)
 
 - (void)applyStatus:(NSString *)line
 {
-	if ([line isEqualToString:@"state starting"]) self.statusLabel.text = @"Запуск";
+	if ([line isEqualToString:@"state starting"]) self.statusLabel.text = OXLoc(@"Starting", @"Запуск");
 	else if ([line isEqualToString:@"state waiting"]) {
-		self.statusLabel.text = @"Ожидание подключения";
+		self.statusLabel.text = OXLoc(@"Waiting for connection", @"Ожидание подключения");
 		self.connected = NO;
 		self.forceKeyboard = NO;
 		[self.view setNeedsLayout];
 	}
-	else if ([line isEqualToString:@"state pairing"]) self.statusLabel.text = @"Сопряжение";
+	else if ([line isEqualToString:@"state pairing"]) self.statusLabel.text = OXLoc(@"Pairing", @"Сопряжение");
 	else if ([line isEqualToString:@"state connected"]) {
-		self.statusLabel.text = @"Подключено";
+		self.statusLabel.text = OXLoc(@"Connected", @"Подключено");
 		self.connected = YES;
 		[self showKeyboard:YES];
 	}
 	else if ([line isEqualToString:@"state idle"]) {
-		self.statusLabel.text = @"Отключено";
+		self.statusLabel.text = OXLoc(@"Disconnected", @"Отключено");
 		self.connected = NO;
 		self.forceKeyboard = NO;
 		[self.view setNeedsLayout];
 	}
-	else if ([line hasPrefix:@"state error"]) self.statusLabel.text = [NSString stringWithFormat:@"Ошибка Bluetooth: %@", [line substringFromIndex:MIN(12, line.length)]];
+	else if ([line hasPrefix:@"state error"]) self.statusLabel.text = [NSString stringWithFormat:OXLoc(@"Bluetooth error: %@", @"Ошибка Bluetooth: %@"), [line substringFromIndex:MIN(12, line.length)]];
 }
 
 - (void)showKeyboard:(BOOL)show

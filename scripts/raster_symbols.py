@@ -1,24 +1,16 @@
 #!/usr/bin/env python3
 import re
 import struct
+import sys
 import zlib
 from pathlib import Path
 
-SRC = Path.home() / "playground/sf-symbols/regular"
+# Usage: raster_symbols.py <svg-dir> <icon-name> [<icon-name> ...]
+# Icon names are SF symbol names as in the svg filenames, e.g. sun.min.
+# Output PNGs land in Resources/keys/ with dots replaced by underscores.
 OUT = Path(__file__).resolve().parents[1] / "Resources" / "keys"
 SIZE = 128
 COLOR = (0xCF, 0xCF, 0xCF, 255)
-NAMES = [
-	"shift", "capslock", "control", "option", "command", "fn",
-	"delete.left", "delete.right", "arrow.turn.down.left",
-	"arrow.left", "arrow.right", "arrow.up", "arrow.down",
-	"arrow.left.to.line", "arrow.right.to.line", "arrow.up.to.line", "arrow.down.to.line",
-	# No arrowtriangle.*.fill in sf-symbols/regular. These are outlines; main() keeps the outer contour.
-	"arrowtriangle.up", "arrowtriangle.down", "arrowtriangle.left", "arrowtriangle.right",
-	"globe", "touchid", "sun.min", "sun.max",
-	"backward", "playpause", "forward",
-	"speaker.wave.1", "speaker.wave.2", "speaker.wave.3", "speaker",
-]
 
 
 def chunk(tag, data):
@@ -227,14 +219,23 @@ UNIFORM_SCALE = {
 }
 
 
-def main():
+def main(argv):
+	if len(argv) < 3:
+		print(__doc__.splitlines()[0] if __doc__ else "usage: raster_symbols.py <svg-dir> <icon>...", file=sys.stderr)
+		return 2
+	src = Path(argv[1])
+	names = argv[2:]
 	OUT.mkdir(parents=True, exist_ok=True)
 	parsed = {}
-	for name in NAMES:
-		text = (SRC / (name + ".svg")).read_text()
-		parsed[name] = parse_paths(text)
-	uniform_span = max(max(box[2], box[3]) for name, (_, *box) in parsed.items() if name in UNIFORM_SCALE)
-	for name in NAMES:
+	for name in names:
+		svg = src / (name + ".svg")
+		if not svg.exists():
+			print(f"no such svg: {svg}", file=sys.stderr)
+			return 1
+		parsed[name] = parse_paths(svg.read_text())
+	uniform = [max(box[2], box[3]) for name, (_, *box) in parsed.items() if name in UNIFORM_SCALE]
+	uniform_span = max(uniform) if uniform else None
+	for name in names:
 		contours, *box = parsed[name]
 		if name in FILLED_OUTER and len(contours) > 1:
 			contours = [max(contours, key=contour_area)]
@@ -242,7 +243,8 @@ def main():
 		out = OUT / (name.replace(".", "_") + ".png")
 		write_png(out, SIZE, SIZE, png)
 		print(out.name, len(contours))
+	return 0
 
 
 if __name__ == "__main__":
-	main()
+	sys.exit(main(sys.argv))
