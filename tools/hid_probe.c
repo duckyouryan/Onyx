@@ -1074,6 +1074,31 @@ static void handle_client_line(char *line)
 			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
 		}
 		if (intr) send_acl(intr->local, rpt, 7);
+	} else if (strncmp(line, "kbd ", 4) == 0) {
+		int mod, k0, k1, k2, k3, k4, k5;
+		struct ch *intr = NULL;
+		int i;
+		uint8_t rpt[10];
+		if (sscanf(line + 4, "%d %d %d %d %d %d %d", &mod, &k0, &k1, &k2, &k3, &k4, &k5) != 7) return;
+		rpt[0] = 0xa1; rpt[1] = 0x01; rpt[2] = (uint8_t)mod; rpt[3] = 0;
+		rpt[4] = (uint8_t)k0; rpt[5] = (uint8_t)k1; rpt[6] = (uint8_t)k2;
+		rpt[7] = (uint8_t)k3; rpt[8] = (uint8_t)k4; rpt[9] = (uint8_t)k5;
+		for (i = 0; i < CH_MAX; i++) {
+			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
+		}
+		if (intr) send_acl(intr->local, rpt, 10);
+	} else if (strncmp(line, "cons ", 5) == 0) {
+		int usage;
+		struct ch *intr = NULL;
+		int i;
+		uint8_t rpt[4] = { 0xa1, 0x03, 0, 0 };
+		if (sscanf(line + 5, "%d", &usage) != 1) return;
+		rpt[2] = (uint8_t)usage;
+		rpt[3] = (uint8_t)(usage >> 8);
+		for (i = 0; i < CH_MAX; i++) {
+			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
+		}
+		if (intr) send_acl(intr->local, rpt, 4);
 	} else if (strcmp(line, "stop") == 0) {
 		session_stop = 1;
 	}

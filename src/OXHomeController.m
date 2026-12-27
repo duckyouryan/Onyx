@@ -1,5 +1,7 @@
 #import "OXHomeController.h"
 
+#import "OXKeyboardView.h"
+
 #import <string.h>
 #import <sys/socket.h>
 #import <sys/stat.h>
@@ -21,6 +23,8 @@ static UIColor *OXColor(int rgb)
 @property (nonatomic, assign) int sock;
 @property (nonatomic, assign) BOOL readerStop;
 @property (nonatomic, copy) NSString *mode;
+@property (nonatomic, strong) OXKeyboardView *keyboard;
+@property (nonatomic, assign) BOOL forceKeyboard;
 @end
 
 @implementation OXHomeController
@@ -72,6 +76,17 @@ static UIColor *OXColor(int rgb)
 	self.statusLabel.numberOfLines = 0;
 	self.statusLabel.text = @"Запуск";
 	[self.view addSubview:self.statusLabel];
+
+	self.keyboard = [[OXKeyboardView alloc] initWithFrame:CGRectZero];
+	self.keyboard.hidden = YES;
+	__weak OXHomeController *weakSelf = self;
+	self.keyboard.sendKeyboard = ^(int modifier, const int *usages, int count) {
+		[weakSelf sendKeyboard:modifier usages:usages count:count];
+	};
+	self.keyboard.sendConsumer = ^(int usage) {
+		[weakSelf sendLine:[NSString stringWithFormat:@"cons %d", usage]];
+	};
+	[self.view addSubview:self.keyboard];
 }
 
 - (UILabel *)labelWithSize:(CGFloat)size
@@ -121,6 +136,7 @@ static UIColor *OXColor(int rgb)
 	y += bh + pad;
 	self.statusLabel.font = [UIFont systemFontOfSize:bodySize];
 	self.statusLabel.frame = CGRectMake(pad, y, w, b.size.height - y - pad);
+	self.keyboard.frame = b;
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -234,9 +250,52 @@ static UIColor *OXColor(int rgb)
 	if ([line isEqualToString:@"state starting"]) self.statusLabel.text = @"Запуск";
 	else if ([line isEqualToString:@"state waiting"]) self.statusLabel.text = @"Ожидание подключения";
 	else if ([line isEqualToString:@"state pairing"]) self.statusLabel.text = @"Сопряжение";
-	else if ([line isEqualToString:@"state connected"]) self.statusLabel.text = @"Подключено";
+	else if ([line isEqualToString:@"state connected"]) {
+		self.statusLabel.text = @"Подключено";
+		[self showKeyboard:YES];
+	}
 	else if ([line isEqualToString:@"state idle"]) self.statusLabel.text = @"Отключено";
 	else if ([line hasPrefix:@"state error"]) self.statusLabel.text = [NSString stringWithFormat:@"Ошибка Bluetooth: %@", [line substringFromIndex:MIN(12, line.length)]];
+}
+
+- (void)showKeyboard:(BOOL)show
+{
+	self.forceKeyboard = show;
+	self.keyboard.hidden = !show;
+	self.keyboard.macLayout = ![[[NSUserDefaults standardUserDefaults] stringForKey:@"layout"] isEqualToString:@"windows"];
+	[self.view bringSubviewToFront:self.keyboard];
+}
+
+- (void)saveLayoutShots
+{
+	mkdir("/var/mobile/Library/Onyx", 0755);
+	[self renderKeyboard:CGSizeMake(1024, 768) path:@"/var/mobile/Library/Onyx/keyboard-land.png"];
+	[self renderKeyboard:CGSizeMake(768, 1024) path:@"/var/mobile/Library/Onyx/keyboard-port.png"];
+}
+
+- (void)renderKeyboard:(CGSize)size path:(NSString *)path
+{
+	OXKeyboardView *board = [[OXKeyboardView alloc] initWithFrame:CGRectMake(0, 0, size.width, size.height)];
+	board.macLayout = self.keyboard.macLayout;
+	[board layoutIfNeeded];
+	UIGraphicsBeginImageContextWithOptions(size, YES, 1);
+	[board.layer renderInContext:UIGraphicsGetCurrentContext()];
+	UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+	UIGraphicsEndImageContext();
+	[UIImagePNGRepresentation(image) writeToFile:path atomically:YES];
+}
+
+- (void)tapUsage:(int)usage
+{
+	[self showKeyboard:YES];
+	[self.keyboard tapUsage:usage];
+}
+
+- (void)sendKeyboard:(int)modifier usages:(const int *)usages count:(int)count
+{
+	(void)count;
+	[self sendLine:[NSString stringWithFormat:@"kbd %d %d %d %d %d %d %d",
+		modifier, usages[0], usages[1], usages[2], usages[3], usages[4], usages[5]]];
 }
 
 - (void)saveSnapshot:(NSString *)path

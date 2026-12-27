@@ -35,9 +35,16 @@
 	(void)application;
 	(void)sourceApplication;
 	(void)annotation;
+	OXHomeController *home = (OXHomeController *)self.window.rootViewController;
 	if ([url.host isEqualToString:@"snapshot"]) {
-		OXHomeController *home = (OXHomeController *)self.window.rootViewController;
 		[home saveSnapshot:@"/var/mobile/Library/Onyx/snapshot.png"];
+	} else if ([url.host isEqualToString:@"layouts"]) {
+		[home saveLayoutShots];
+	} else if ([url.host isEqualToString:@"keyboard"]) {
+		[home showKeyboard:YES];
+		[home saveSnapshot:@"/var/mobile/Library/Onyx/keyboard.png"];
+	} else if ([url.host isEqualToString:@"tap"]) {
+		[home tapUsage:url.path.length > 1 ? [[url.path substringFromIndex:1] intValue] : 0x04];
 	}
 	return YES;
 }
