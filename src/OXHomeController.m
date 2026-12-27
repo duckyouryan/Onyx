@@ -1,0 +1,252 @@
+#import "OXHomeController.h"
+
+#import <string.h>
+#import <sys/socket.h>
+#import <sys/stat.h>
+#import <sys/un.h>
+#import <unistd.h>
+
+static UIColor *OXColor(int rgb)
+{
+	return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1.0];
+}
+
+@interface OXHomeController () <UITextFieldDelegate>
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UITextField *nameField;
+@property (nonatomic, strong) UIButton *keyboardButton;
+@property (nonatomic, strong) UIButton *trackpadButton;
+@property (nonatomic, strong) UIButton *bothButton;
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, assign) int sock;
+@property (nonatomic, assign) BOOL readerStop;
+@property (nonatomic, copy) NSString *mode;
+@end
+
+@implementation OXHomeController
+
+- (instancetype)init
+{
+	self = [super init];
+	if (!self) return nil;
+	_sock = -1;
+	_mode = [[NSUserDefaults standardUserDefaults] stringForKey:@"mode"];
+	if (_mode.length == 0) _mode = @"both";
+	return self;
+}
+
+- (void)dealloc
+{
+	[self closeDaemon];
+}
+
+- (void)viewDidLoad
+{
+	[super viewDidLoad];
+	self.view.backgroundColor = OXColor(0x151515);
+
+	self.titleLabel = [self labelWithSize:22];
+	self.titleLabel.text = @"Onyx";
+	[self.view addSubview:self.titleLabel];
+
+	self.nameField = [[UITextField alloc] initWithFrame:CGRectZero];
+	self.nameField.backgroundColor = OXColor(0x202020);
+	self.nameField.textColor = OXColor(0xCFCFCF);
+	self.nameField.delegate = self;
+	self.nameField.autocorrectionType = UITextAutocorrectionTypeNo;
+	self.nameField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	self.nameField.returnKeyType = UIReturnKeyDone;
+	self.nameField.text = [[NSUserDefaults standardUserDefaults] stringForKey:@"deviceName"];
+	if (self.nameField.text.length == 0) self.nameField.text = @"Onyx";
+	[self.view addSubview:self.nameField];
+
+	self.keyboardButton = [self modeButton:@"Клавиатура" value:@"keyboard"];
+	self.trackpadButton = [self modeButton:@"Тачпад" value:@"trackpad"];
+	self.bothButton = [self modeButton:@"Оба" value:@"both"];
+	[self.view addSubview:self.keyboardButton];
+	[self.view addSubview:self.trackpadButton];
+	[self.view addSubview:self.bothButton];
+	[self refreshModes];
+
+	self.statusLabel = [self labelWithSize:18];
+	self.statusLabel.numberOfLines = 0;
+	self.statusLabel.text = @"Запуск";
+	[self.view addSubview:self.statusLabel];
+}
+
+- (UILabel *)labelWithSize:(CGFloat)size
+{
+	UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+	label.textColor = OXColor(0xCFCFCF);
+	label.font = [UIFont systemFontOfSize:size];
+	return label;
+}
+
+- (UIButton *)modeButton:(NSString *)title value:(NSString *)value
+{
+	UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+	[button setTitle:title forState:UIControlStateNormal];
+	[button setTitleColor:OXColor(0xCFCFCF) forState:UIControlStateNormal];
+	button.backgroundColor = OXColor(0x202020);
+	button.layer.cornerRadius = 6.0;
+	button.accessibilityLabel = value;
+	[button addTarget:self action:@selector(modeTapped:) forControlEvents:UIControlEventTouchUpInside];
+	return button;
+}
+
+- (void)viewDidLayoutSubviews
+{
+	[super viewDidLayoutSubviews];
+	CGRect b = self.view.bounds;
+	CGFloat pad = MIN(b.size.width, b.size.height) * 0.05;
+	CGFloat w = b.size.width - pad * 2.0;
+	CGFloat y = pad + 8.0;
+	CGFloat titleSize = MAX(18.0, b.size.width / 22.0);
+	CGFloat bodySize = MAX(15.0, b.size.width / 28.0);
+	self.titleLabel.font = [UIFont systemFontOfSize:titleSize];
+	self.titleLabel.frame = CGRectMake(pad, y, w, titleSize + 8.0);
+	y += titleSize + pad;
+	self.nameField.font = [UIFont systemFontOfSize:bodySize];
+	self.nameField.frame = CGRectMake(pad, y, w, bodySize + 22.0);
+	y += bodySize + 22.0 + pad;
+	CGFloat gap = pad * 0.4;
+	CGFloat bw = (w - gap * 2.0) / 3.0;
+	CGFloat bh = bodySize + 20.0;
+	self.keyboardButton.frame = CGRectMake(pad, y, bw, bh);
+	self.trackpadButton.frame = CGRectMake(pad + bw + gap, y, bw, bh);
+	self.bothButton.frame = CGRectMake(pad + (bw + gap) * 2.0, y, bw, bh);
+	self.keyboardButton.titleLabel.font = [UIFont systemFontOfSize:bodySize * 0.85];
+	self.trackpadButton.titleLabel.font = [UIFont systemFontOfSize:bodySize * 0.85];
+	self.bothButton.titleLabel.font = [UIFont systemFontOfSize:bodySize * 0.85];
+	y += bh + pad;
+	self.statusLabel.font = [UIFont systemFontOfSize:bodySize];
+	self.statusLabel.frame = CGRectMake(pad, y, w, b.size.height - y - pad);
+}
+
+- (void)viewDidAppear:(BOOL)animated
+{
+	[super viewDidAppear:animated];
+	[self openDaemon];
+}
+
+- (void)viewWillDisappear:(BOOL)animated
+{
+	[super viewWillDisappear:animated];
+	[self closeDaemon];
+}
+
+- (BOOL)prefersStatusBarHidden
+{
+	return YES;
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations
+{
+	return UIInterfaceOrientationMaskAll;
+}
+
+- (void)modeTapped:(UIButton *)button
+{
+	self.mode = button.accessibilityLabel;
+	[[NSUserDefaults standardUserDefaults] setObject:self.mode forKey:@"mode"];
+	[self refreshModes];
+	[self sendLine:[NSString stringWithFormat:@"mode %@", self.mode]];
+}
+
+- (void)refreshModes
+{
+	[self paint:self.keyboardButton on:[self.mode isEqualToString:@"keyboard"]];
+	[self paint:self.trackpadButton on:[self.mode isEqualToString:@"trackpad"]];
+	[self paint:self.bothButton on:[self.mode isEqualToString:@"both"]];
+}
+
+- (void)paint:(UIButton *)button on:(BOOL)on
+{
+	button.backgroundColor = on ? OXColor(0x303030) : OXColor(0x202020);
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField
+{
+	[textField resignFirstResponder];
+	NSString *name = textField.text.length ? textField.text : @"Onyx";
+	[[NSUserDefaults standardUserDefaults] setObject:name forKey:@"deviceName"];
+	[self sendLine:[NSString stringWithFormat:@"name %@", name]];
+	return YES;
+}
+
+- (void)openDaemon
+{
+	[self closeDaemon];
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	struct sockaddr_un addr;
+	memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	strncpy(addr.sun_path, "/var/run/onyx.sock", sizeof(addr.sun_path) - 1);
+	if (fd < 0 || connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+		if (fd >= 0) close(fd);
+		self.statusLabel.text = @"Ошибка Bluetooth: демон не запущен";
+		return;
+	}
+	self.sock = fd;
+	NSString *name = self.nameField.text.length ? self.nameField.text : @"Onyx";
+	[self sendLine:[NSString stringWithFormat:@"name %@", name]];
+	[self sendLine:[NSString stringWithFormat:@"mode %@", self.mode]];
+	self.readerStop = NO;
+	[NSThread detachNewThreadSelector:@selector(readLoop) toTarget:self withObject:nil];
+}
+
+- (void)closeDaemon
+{
+	self.readerStop = YES;
+	if (self.sock >= 0) {
+		close(self.sock);
+		self.sock = -1;
+	}
+}
+
+- (void)sendLine:(NSString *)line
+{
+	if (self.sock < 0) return;
+	NSString *out = [line stringByAppendingString:@"\n"];
+	const char *bytes = out.UTF8String;
+	write(self.sock, bytes, strlen(bytes));
+}
+
+- (void)readLoop
+{
+	char buf[256];
+	NSMutableString *acc = [NSMutableString string];
+	while (!self.readerStop && self.sock >= 0) {
+		ssize_t n = read(self.sock, buf, sizeof(buf));
+		if (n <= 0) break;
+		[acc appendString:[[NSString alloc] initWithBytes:buf length:(NSUInteger)n encoding:NSUTF8StringEncoding]];
+		NSRange nl;
+		while ((nl = [acc rangeOfString:@"\n"]).location != NSNotFound) {
+			NSString *line = [acc substringToIndex:nl.location];
+			[acc deleteCharactersInRange:NSMakeRange(0, nl.location + 1)];
+			[self performSelectorOnMainThread:@selector(applyStatus:) withObject:line waitUntilDone:NO];
+		}
+	}
+}
+
+- (void)applyStatus:(NSString *)line
+{
+	if ([line isEqualToString:@"state starting"]) self.statusLabel.text = @"Запуск";
+	else if ([line isEqualToString:@"state waiting"]) self.statusLabel.text = @"Ожидание подключения";
+	else if ([line isEqualToString:@"state pairing"]) self.statusLabel.text = @"Сопряжение";
+	else if ([line isEqualToString:@"state connected"]) self.statusLabel.text = @"Подключено";
+	else if ([line isEqualToString:@"state idle"]) self.statusLabel.text = @"Отключено";
+	else if ([line hasPrefix:@"state error"]) self.statusLabel.text = [NSString stringWithFormat:@"Ошибка Bluetooth: %@", [line substringFromIndex:MIN(12, line.length)]];
+}
+
+- (void)saveSnapshot:(NSString *)path
+{
+	UIGraphicsBeginImageContextWithOptions(self.view.bounds.size, YES, 0);
+	mkdir("/var/mobile/Library/Onyx", 0755);
+	[self.view.layer renderInContext:UIGraphicsGetCurrentContext()];
+	UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+	UIGraphicsEndImageContext();
+	[UIImagePNGRepresentation(image) writeToFile:path atomically:YES];
+}
+
+@end

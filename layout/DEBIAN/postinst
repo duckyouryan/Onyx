@@ -1,0 +1,4 @@
+#!/bin/sh
+launchctl load /Library/LaunchDaemons/com.fuckyouryan.onyxd.plist
+uicache
+exit 0

@@ -6,6 +6,7 @@
 - Пустое приложение `com.fuckyouryan.onyx` собрано (armv7 + arm64, min iOS 9.0) и поставлено.
 - Захват HCI: BD_ADDR прочитан, стек возвращён.
 - HID: thinkcentre видит `Onyx Keyboard` и `Onyx Mouse`, тестовые отчёты доходят.
+- `onyxd` и главный экран: имя, режим, статус. Выход из приложения возвращает `BTServer`.
 
 ## Проверено на железе
 
@@ -16,12 +17,13 @@
 - HCI Read Local Version: Broadcom (`0x000F`), HCI/LMP 3.0, revision `0x00DD`, LMP subversion `0x610D`. Read BD_ADDR совпал с IORegistry. HCI Reset status `0x00`.
 - После захвата `BTServer` снова запущен, SSH по Wi-Fi жив. Откат launchd пережил закрытие SSH в сухом прогоне.
 - HID на Debian 13 / BlueZ 5.82: сопряжение Just Works, узлы `Onyx Keyboard` и `Onyx Mouse`. Пришли `KEY_A` и `REL_X` 32. Стек после теста возвращён.
+- `onyxd` слушает `/var/run/onyx.sock`. Приложение по `uiopen onyx://` доходит до `state waiting`. `killall Onyx` возвращает `BTServer`. Второй запуск в том же процессе демона тоже возвращает стек. Снимок 1024×768: имя, режимы, статус.
 - `uiopen` есть, `open` нет.
 - `dpkg -i` по Wi-Fi, `uiopen onyx://` запустил `/Applications/Onyx.app/Onyx` от `mobile`. Крэшей нет. Бинарь: armv7 + arm64, `LC_VERSION_MIN_IPHONEOS` 9.0.
 
 ## Дальше
 
-1. Демон `onyxd`, приложение, главный экран.
+1. Клавиатура: ряды, мультитач, отчёты хосту.
 
 ## Допущения
 

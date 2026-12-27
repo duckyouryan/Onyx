@@ -77,6 +77,10 @@ static int have_key;
 static int sent_test;
 static int reports_sent;
 static int report_ticks;
+static int client_fd = -1;
+static int test_bursts = 1;
+static int session_stop;
+static char device_name[32] = "Onyx";
 
 #define CH_MAX 6
 struct ch {
@@ -125,6 +129,8 @@ static const uint8_t cons_desc[] = {
 	0x15, 0x00, 0x26, 0xff, 0x03, 0x19, 0x00, 0x2a, 0xff, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
 	0xc0
 };
+
+static void ox_status(const char *line);
 
 static void log_hex(const char *label, const uint8_t *data, int len)
 {
@@ -462,7 +468,7 @@ static void maybe_test_reports(void)
 	if (!sent_test) {
 		sent_test = 1;
 		printf("HID channels open\n");
-		fflush(stdout);
+		ox_status("state connected");
 	}
 	if ((report_ticks++ % 5) != 0) return;
 	send_acl(intr->local, down, 10);
@@ -578,7 +584,7 @@ static void build_record(void)
 	item = b_seq(&b); b_uuid16(&b, 0x0011); b_seq_end(&b, item);
 	b_seq_end(&b, inner);
 	b_seq_end(&b, seq);
-	b_u16el(&b, 0x0100); b_text(&b, (const uint8_t *)"Onyx", 4);
+	b_u16el(&b, 0x0100); b_text(&b, (const uint8_t *)device_name, (int)strlen(device_name));
 	b_u16el(&b, 0x0201); b_uint16(&b, 0x0111);
 	b_u16el(&b, 0x0202); b_uint8(&b, 0xc0);
 	b_u16el(&b, 0x0203); b_uint8(&b, 0x00);
@@ -875,6 +881,7 @@ static void on_event(const uint8_t *p, int n)
 		memcpy(peer, p + 2, 6);
 		have_peer = 1;
 		printf("connection request\n");
+		ox_status("state pairing");
 		memcpy(param, peer, 6);
 		param[6] = 0x01;
 		hci_cmd(0x0409, param, 7);
@@ -1018,7 +1025,96 @@ static int wait_cmd(uint16_t opcode, int ms)
 	return 0;
 }
 
-int main(void)
+static void ox_status(const char *line)
+{
+	printf("%s\n", line);
+	fflush(stdout);
+	if (client_fd >= 0) {
+		char buf[160];
+		int n = snprintf(buf, sizeof(buf), "%s\n", line);
+		if (n > 0 && write(client_fd, buf, (size_t)n) < 0) session_stop = 1;
+	}
+}
+
+static void release_inputs(void)
+{
+	struct ch *intr = NULL;
+	int i;
+	uint8_t zero_key[10] = { 0xa1, 0x01, 0, 0, 0, 0, 0, 0, 0, 0 };
+	uint8_t zero_mouse[7] = { 0xa1, 0x02, 0, 0, 0, 0, 0 };
+	for (i = 0; i < CH_MAX; i++) {
+		if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
+	}
+	if (!intr) return;
+	send_acl(intr->local, zero_key, 10);
+	send_acl(intr->local, zero_mouse, 7);
+}
+
+static void handle_client_line(char *line)
+{
+	int code, down, dx, dy;
+	if (strncmp(line, "name ", 5) == 0 && line[5]) {
+		snprintf(device_name, sizeof(device_name), "%s", line + 5);
+	} else if (strncmp(line, "key ", 4) == 0 && sscanf(line + 4, "%d %d", &code, &down) == 2) {
+		uint8_t rpt[10] = { 0xa1, 0x01, 0, 0, 0, 0, 0, 0, 0, 0 };
+		struct ch *intr = NULL;
+		int i;
+		if (down) rpt[4] = (uint8_t)code;
+		for (i = 0; i < CH_MAX; i++) {
+			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
+		}
+		if (intr) send_acl(intr->local, rpt, 10);
+	} else if (strncmp(line, "mouse ", 6) == 0 && sscanf(line + 6, "%d %d", &dx, &dy) == 2) {
+		uint8_t rpt[7] = { 0xa1, 0x02, 0, 0, 0, 0, 0 };
+		struct ch *intr = NULL;
+		int i;
+		rpt[3] = (uint8_t)dx;
+		rpt[4] = (uint8_t)dy;
+		for (i = 0; i < CH_MAX; i++) {
+			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
+		}
+		if (intr) send_acl(intr->local, rpt, 7);
+	} else if (strcmp(line, "stop") == 0) {
+		session_stop = 1;
+	}
+}
+
+static int read_client(void)
+{
+	char tmp[256];
+	char line[128];
+	static char acc[256];
+	static int acc_n;
+	int n, i;
+	if (client_fd < 0) return 0;
+	n = (int)read(client_fd, tmp, sizeof(tmp));
+	if (n == 0) return -1;
+	if (n < 0) {
+		if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return 0;
+		return -1;
+	}
+	for (i = 0; i < n; i++) {
+		if (tmp[i] == '\n' || acc_n >= (int)sizeof(acc) - 1) {
+			int len = acc_n;
+			if (len > (int)sizeof(line) - 1) len = (int)sizeof(line) - 1;
+			memcpy(line, acc, (size_t)len);
+			line[len] = 0;
+			acc_n = 0;
+			if (line[0]) handle_client_line(line);
+		} else {
+			acc[acc_n++] = tmp[i];
+		}
+	}
+	return 0;
+}
+
+void ox_set_name(const char *name)
+{
+	if (!name || !name[0]) return;
+	snprintf(device_name, sizeof(device_name), "%s", name);
+}
+
+int ox_session(int client, int bursts)
 {
 	uint8_t name[248];
 	uint8_t mask[8] = { 0xff, 0xff, 0xfb, 0xff, 0x07, 0xf8, 0xbf, 0x3d };
@@ -1026,11 +1122,47 @@ int main(void)
 	uint8_t one = 1;
 	uint8_t scan = 3;
 	int i;
+	client_fd = client;
+	test_bursts = bursts;
+	session_stop = 0;
+	restored = 0;
+	{
+		FILE *f = fopen("/var/root/com.fuckyouryan.onyx.rollback.plist", "w");
+		if (f) {
+			fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+				"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+				"<plist version=\"1.0\"><dict>\n"
+				"<key>Label</key><string>com.fuckyouryan.onyx.rollback</string>\n"
+				"<key>ProgramArguments</key><array>\n"
+				"<string>/bin/sh</string><string>/var/root/onyx-rollback.sh</string><string>120</string>\n"
+				"</array>\n"
+				"<key>RunAtLoad</key><true/>\n"
+				"</dict></plist>\n", f);
+			fclose(f);
+			run("launchctl unload /var/root/com.fuckyouryan.onyx.rollback.plist >/dev/null 2>&1");
+			run("launchctl load /var/root/com.fuckyouryan.onyx.rollback.plist");
+		}
+	}
+	restored = 0;
+	memset(unloaded, 0, sizeof(unloaded));
+	connected = 0;
+	encrypted = 0;
+	hci_fd = -1;
+	wake_fd = -1;
+	sent_test = 0;
+	reports_sent = 0;
+	report_ticks = 0;
+	if (client_fd >= 0) {
+		int flags = fcntl(client_fd, F_GETFL, 0);
+		if (flags >= 0) fcntl(client_fd, F_SETFL, flags | O_NONBLOCK);
+	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
+	signal(SIGPIPE, SIG_IGN);
 	signal(SIGALRM, on_signal);
 	signal(SIGTERM, on_signal);
-	signal(SIGHUP, on_signal);
-	alarm(100);
+	if (client < 0) signal(SIGHUP, on_signal);
+	alarm(client >= 0 ? 0 : 100);
+	ox_status("state starting");
 	printf("onyx-hid start\n");
 	load_key();
 	read_registry();
@@ -1044,6 +1176,7 @@ int main(void)
 	hci_fd = open_uart();
 	printf("uart fd %d\n", hci_fd);
 	if (hci_fd < 0) {
+		ox_status("state error uart");
 		restore_jobs();
 		return 1;
 	}
@@ -1059,21 +1192,32 @@ int main(void)
 	hci_cmd(0x0c24, cod, 3);
 	wait_cmd(0x0c24, 1000);
 	memset(name, 0, sizeof(name));
-	memcpy(name, "Onyx", 4);
+	snprintf((char *)name, sizeof(name), "%s", device_name);
 	hci_cmd(0x0c13, name, 248);
 	wait_cmd(0x0c13, 1000);
 	hci_cmd(0x0c1a, &scan, 1);
 	wait_cmd(0x0c1a, 1000);
-	printf("READY Onyx %02x:%02x:%02x:%02x:%02x:%02x\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+	ox_status("state waiting");
+	printf("READY %s %02x:%02x:%02x:%02x:%02x:%02x\n", device_name, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 	fflush(stdout);
-	for (i = 0; i < 800; i++) {
+	for (i = 0; i < 8000; i++) {
+		if (read_client() < 0 || session_stop) break;
 		if (pump(100) < 0) break;
-		if (sent_test) maybe_test_reports();
-		if (reports_sent >= 12) break;
+		if (test_bursts && sent_test) maybe_test_reports();
+		if (test_bursts && reports_sent >= 12) break;
 	}
+	release_inputs();
+	ox_status("state idle");
 	printf("onyx-hid stopping reports=%d\n", reports_sent);
 	restore_jobs();
 	run("launchctl unload /var/root/com.fuckyouryan.onyx.rollback.plist");
 	printf("onyx-hid done\n");
 	return reports_sent ? 0 : 2;
 }
+
+#ifndef OXY_LIB
+int main(void)
+{
+	return ox_session(-1, 1);
+}
+#endif
