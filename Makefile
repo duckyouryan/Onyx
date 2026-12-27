@@ -15,6 +15,22 @@ else
 Onyx_CFLAGS += -miphoneos-version-min=9.0
 endif
 
+TOOL_NAME = onyx-btinfo onyx-hci
+onyx-btinfo_FILES = tools/btinfo.c
+onyx-btinfo_FRAMEWORKS = CoreFoundation IOKit
+onyx-btinfo_CODESIGN_FLAGS = -S
+onyx-hci_FILES = tools/hci_probe.c
+onyx-hci_FRAMEWORKS = CoreFoundation IOKit
+onyx-hci_CODESIGN_FLAGS = -S
+ifeq ($(THEOS_CURRENT_ARCH),armv7)
+onyx-btinfo_CFLAGS += -marm -miphoneos-version-min=9.0
+onyx-hci_CFLAGS += -marm -miphoneos-version-min=9.0
+else
+onyx-btinfo_CFLAGS += -miphoneos-version-min=9.0
+onyx-hci_CFLAGS += -miphoneos-version-min=9.0
+endif
+
+include $(THEOS_MAKE_PATH)/tool.mk
 include $(THEOS_MAKE_PATH)/application.mk
 
 after-install::
