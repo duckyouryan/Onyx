@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vertical keyboard</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    margin: 0;
+    background: #000;
+    font-family: -apple-system, "SF Pro Display", Arial, sans-serif;
+    color: #CFCFCF;
+  }
+
+  .screen {
+    position: relative;
+    width: min(1024px, 100vw);
+    aspect-ratio: 4/3;
+    background: #151515;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+
+  /* Левый блок на всю высоту, ~46% ширины экрана.
+     Правее блока — пустая тёмная область (тачпад одной рукой). */
+  .block {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 46%;
+    padding: .4cqw;
+    display: flex;
+    flex-direction: row;
+    gap: .4cqw;
+  }
+
+  .grid {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: .4cqw;
+  }
+
+  .row {
+    flex: 1;
+    display: flex;
+    gap: .4cqw;
+    min-height: 0;
+  }
+
+  .key {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    background: #202020;
+    border-radius: .6cqw;
+    overflow: hidden;
+  }
+
+  .spacer {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .en {
+    position: absolute;
+    top: .55cqw;
+    left: .7cqw;
+    font-size: 2.1cqw;
+    line-height: 1;
+    font-weight: 400;
+  }
+
+  .ru {
+    position: absolute;
+    right: .7cqw;
+    bottom: .5cqw;
+    font-size: 1.5cqw;
+    line-height: 1;
+    font-weight: 400;
+  }
+
+  .digit {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.4cqw;
+    line-height: 1;
+    font-weight: 400;
+  }
+
+  .bump {
+    position: absolute;
+    left: 50%;
+    bottom: .7cqw;
+    transform: translateX(-50%);
+    width: 2cqw;
+    height: .45cqw;
+    background: #404040;
+    border-radius: .25cqw;
+  }
+
+  /* Сервисная колонка справа от сетки */
+  .service {
+    flex: none;
+    width: 9cqw;
+    display: flex;
+    flex-direction: column;
+    gap: .4cqw;
+  }
+
+  .svc {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.2cqw;
+    line-height: 1;
+    font-weight: 400;
+    text-align: center;
+  }
+
+  .svc-del    { flex-grow: 2; }
+  .svc-return { flex-grow: 2; }
+  .svc-shift  { flex-grow: 2; }
+  .svc-caps   { flex-grow: 2; }
+  .svc-space  { flex-grow: 3; font-size: 1.4cqw; }
+  .svc-fn     { flex-grow: 1; font-size: 1.7cqw; }
+
+  .dot {
+    position: absolute;
+    top: .6cqw;
+    left: .6cqw;
+    width: .8cqw;
+    height: .8cqw;
+    border-radius: 50%;
+    background: #6A6A6A;
+  }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="block">
+      <div class="grid">
+        <!-- строка 01 -->
+        <div class="row">
+          <div class="key"><span class="en">`</span></div>
+          <div class="key"><span class="en">Q</span><span class="ru">Й</span></div>
+          <div class="key"><span class="en">A</span><span class="ru">Ф</span></div>
+          <div class="key"><span class="en">Z</span><span class="ru">Я</span></div>
+        </div>
+        <!-- строка 02 -->
+        <div class="row">
+          <div class="key digit">1</div>
+          <div class="key"><span class="en">W</span><span class="ru">Ц</span></div>
+          <div class="key"><span class="en">S</span><span class="ru">Ы</span></div>
+          <div class="key"><span class="en">X</span><span class="ru">Ч</span></div>
+        </div>
+        <!-- строка 03 -->
+        <div class="row">
+          <div class="key digit">2</div>
+          <div class="key"><span class="en">E</span><span class="ru">У</span></div>
+          <div class="key"><span class="en">D</span><span class="ru">В</span></div>
+          <div class="key"><span class="en">C</span><span class="ru">С</span></div>
+        </div>
+        <!-- строка 04 -->
+        <div class="row">
+          <div class="key digit">3</div>
+          <div class="key"><span class="en">R</span><span class="ru">К</span></div>
+          <div class="key"><span class="en">F</span><span class="ru">А</span><span class="bump"></span></div>
+          <div class="key"><span class="en">V</span><span class="ru">М</span></div>
+        </div>
+        <!-- строка 05 -->
+        <div class="row">
+          <div class="key digit">4</div>
+          <div class="key"><span class="en">T</span><span class="ru">Е</span></div>
+          <div class="key"><span class="en">G</span><span class="ru">П</span></div>
+          <div class="key"><span class="en">B</span><span class="ru">И</span></div>
+        </div>
+        <!-- строка 06 -->
+        <div class="row">
+          <div class="key digit">5</div>
+          <div class="key"><span class="en">Y</span><span class="ru">Н</span></div>
+          <div class="key"><span class="en">H</span><span class="ru">Р</span></div>
+          <div class="key"><span class="en">N</span><span class="ru">Т</span></div>
+        </div>
+        <!-- строка 07 -->
+        <div class="row">
+          <div class="key digit">6</div>
+          <div class="key"><span class="en">U</span><span class="ru">Г</span></div>
+          <div class="key"><span class="en">J</span><span class="ru">О</span><span class="bump"></span></div>
+          <div class="key"><span class="en">M</span><span class="ru">Ь</span></div>
+        </div>
+        <!-- строка 08 -->
+        <div class="row">
+          <div class="key digit">7</div>
+          <div class="key"><span class="en">I</span><span class="ru">Ш</span></div>
+          <div class="key"><span class="en">K</span><span class="ru">Л</span></div>
+          <div class="key"><span class="en">,</span></div>
+        </div>
+        <!-- строка 09 -->
+        <div class="row">
+          <div class="key digit">8</div>
+          <div class="key"><span class="en">O</span><span class="ru">Щ</span></div>
+          <div class="key"><span class="en">L</span><span class="ru">Д</span></div>
+          <div class="key"><span class="en">.</span></div>
+        </div>
+        <!-- строка 10 -->
+        <div class="row">
+          <div class="key digit">9</div>
+          <div class="key"><span class="en">P</span><span class="ru">З</span></div>
+          <div class="key"><span class="en">;</span></div>
+          <div class="key"><span class="en">/</span></div>
+        </div>
+        <!-- строка 11 -->
+        <div class="row">
+          <div class="key digit">0</div>
+          <div class="key"><span class="en">[</span></div>
+          <div class="key"><span class="en">'</span></div>
+          <div class="key"><span class="en">]</span></div>
+        </div>
+        <!-- строка 12 -->
+        <div class="row">
+          <div class="key"><span class="en">-</span></div>
+          <div class="key"><span class="en">=</span></div>
+          <div class="spacer"></div>
+          <div class="spacer"></div>
+        </div>
+      </div>
+
+      <div class="service">
+        <div class="key svc svc-del">&#9003;</div>
+        <div class="key svc svc-return">&#9166;</div>
+        <div class="key svc svc-shift">&#8679;</div>
+        <div class="key svc svc-caps"><span class="dot"></span>&#8670;</div>
+        <div class="key svc svc-space">пробел</div>
+        <div class="key svc svc-fn">fn</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -15,7 +15,7 @@ NAMES = [
 	"arrow.left.to.line", "arrow.right.to.line", "arrow.up.to.line", "arrow.down.to.line",
 	# No arrowtriangle.*.fill in sf-symbols/regular. These are outlines; main() keeps the outer contour.
 	"arrowtriangle.up", "arrowtriangle.down", "arrowtriangle.left", "arrowtriangle.right",
-	"touchid", "sun.min", "sun.max",
+	"globe", "touchid", "sun.min", "sun.max",
 	"backward", "playpause", "forward",
 	"speaker.wave.1", "speaker.wave.2", "speaker.wave.3", "speaker",
 ]
@@ -152,9 +152,9 @@ def parse_paths(text):
 	return contours, minx, miny, vw, vh
 
 
-def fill(contours, minx, miny, vw, vh, size):
+def fill(contours, minx, miny, vw, vh, size, span_base=None):
 	pad = 0.08
-	span = max(vw, vh) * (1 + pad * 2)
+	span = (span_base if span_base else max(vw, vh)) * (1 + pad * 2)
 	ox = minx - (span - vw) / 2
 	oy = miny - (span - vh) / 2
 	scale = (size - 1) / span
@@ -218,14 +218,27 @@ FILLED_OUTER = {
 }
 
 
+# Fn-layer icons share one scale so their relative sizes survive:
+# sun.max is bigger than sun.min, speaker.wave.3 is wider than wave.1.
+UNIFORM_SCALE = {
+	"sun.min", "sun.max",
+	"backward", "playpause", "forward",
+	"speaker", "speaker.wave.1", "speaker.wave.2", "speaker.wave.3",
+}
+
+
 def main():
 	OUT.mkdir(parents=True, exist_ok=True)
+	parsed = {}
 	for name in NAMES:
 		text = (SRC / (name + ".svg")).read_text()
-		contours, *box = parse_paths(text)
+		parsed[name] = parse_paths(text)
+	uniform_span = max(max(box[2], box[3]) for name, (_, *box) in parsed.items() if name in UNIFORM_SCALE)
+	for name in NAMES:
+		contours, *box = parsed[name]
 		if name in FILLED_OUTER and len(contours) > 1:
 			contours = [max(contours, key=contour_area)]
-		png = fill(contours, *box, SIZE)
+		png = fill(contours, *box, SIZE, span_base=uniform_span if name in UNIFORM_SCALE else None)
 		out = OUT / (name.replace(".", "_") + ".png")
 		write_png(out, SIZE, SIZE, png)
 		print(out.name, len(contours))

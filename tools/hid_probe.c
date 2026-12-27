@@ -73,7 +73,6 @@ static uint8_t peer[6];
 static int have_peer;
 static uint8_t link_key[16];
 static uint8_t link_key_type;
-static int have_key;
 static int sent_test;
 static int reports_sent;
 static int report_ticks;
@@ -81,7 +80,13 @@ static uint16_t cmd_done;
 static int cmd_status = -1;
 static int client_fd = -1;
 static int test_bursts = 1;
-static int session_stop;
+static volatile sig_atomic_t session_stop;
+static volatile sig_atomic_t quit_requested;
+static int acl_in_flight;
+static int mouse_x, mouse_y, mouse_wheel, mouse_pan;
+static uint8_t mouse_buttons;
+static char client_acc[256];
+static int client_acc_n;
 static char device_name[32] = "Onyx";
 
 #define CH_MAX 6
@@ -129,6 +134,10 @@ static const uint8_t mouse_desc[] = {
 static const uint8_t cons_desc[] = {
 	0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x03,
 	0x15, 0x00, 0x26, 0xff, 0x03, 0x19, 0x00, 0x2a, 0xff, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
+	0xc0,
+	0x05, 0x01, 0x09, 0x80, 0xa1, 0x01, 0x85, 0x04,
+	0x15, 0x00, 0x25, 0x01, 0x09, 0x82, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+	0x75, 0x07, 0x81, 0x03,
 	0xc0
 };
 
@@ -186,11 +195,39 @@ static void restore_jobs(void)
 
 static void on_signal(int sig)
 {
+	if (sig != SIGALRM) quit_requested = 1;
+	session_stop = 1;
+}
+
+static void on_crash(int sig)
+{
+	if (hci_fd >= 0) {
+		uint8_t drop[7] = { 0x01, 0x06, 0x04, 0x03, 0, 0, 0x13 };
+		uint8_t reset[4] = { 0x01, 0x03, 0x0c, 0x00 };
+		drop[4] = (uint8_t)con_handle;
+		drop[5] = (uint8_t)(con_handle >> 8);
+		if (connected) write(hci_fd, drop, sizeof(drop));
+		usleep(200000);
+		write(hci_fd, reset, sizeof(reset));
+	}
+	signal(sig, SIG_DFL);
+	raise(sig);
+}
+
+int ox_quit_requested(void)
+{
+	return quit_requested;
+}
+
+void ox_restore_all(void)
+{
 	int i;
-	(void)sig;
-	for (i = 3; i < 64; i++) close(i);
-	execl("/bin/sh", "sh", "/var/root/onyx-rollback.sh", "now", (char *)0);
-	_exit(128);
+	for (i = (int)NJOBS - 1; i >= 0; i--) {
+		char cmd[192];
+		if (access(jobs[i], R_OK) != 0) continue;
+		snprintf(cmd, sizeof(cmd), "launchctl load %s", jobs[i]);
+		run(cmd);
+	}
 }
 
 static void read_registry(void)
@@ -219,34 +256,38 @@ static void read_registry(void)
 	fflush(stdout);
 }
 
-static void load_key(void)
+#define KEY_FILE "/var/root/onyx-linkkey"
+#define KEY_SIZE 23
+
+static int find_key(const uint8_t *addr)
 {
-	int fd = open("/var/root/onyx-linkkey", O_RDONLY);
-	uint8_t buf[23];
-	if (fd < 0) return;
-	if (read(fd, buf, 23) == 23) {
-		memcpy(peer, buf, 6);
-		memcpy(link_key, buf + 6, 16);
-		link_key_type = buf[22];
-		have_key = 1;
-		have_peer = 1;
-		printf("loaded link key type %u\n", link_key_type);
+	uint8_t rec[KEY_SIZE];
+	int found = 0;
+	int fd = open(KEY_FILE, O_RDONLY);
+	if (fd < 0) return 0;
+	while (!found && read(fd, rec, KEY_SIZE) == KEY_SIZE) {
+		if (memcmp(rec, addr, 6) != 0) continue;
+		memcpy(link_key, rec + 6, 16);
+		link_key_type = rec[22];
+		found = 1;
 	}
 	close(fd);
+	return found;
 }
 
-static void save_key(void)
+static void save_key(const uint8_t *addr)
 {
-	int fd;
-	uint8_t buf[23];
-	memcpy(buf, peer, 6);
-	memcpy(buf + 6, link_key, 16);
-	buf[22] = link_key_type;
-	fd = open("/var/root/onyx-linkkey", O_WRONLY | O_CREAT | O_TRUNC, 0600);
-	if (fd >= 0) {
-		write(fd, buf, 23);
-		close(fd);
-	}
+	uint8_t rec[KEY_SIZE];
+	long pos = 0;
+	int fd = open(KEY_FILE, O_RDWR | O_CREAT, 0600);
+	if (fd < 0) return;
+	while (read(fd, rec, KEY_SIZE) == KEY_SIZE && memcmp(rec, addr, 6) != 0) pos += KEY_SIZE;
+	memcpy(rec, addr, 6);
+	memcpy(rec + 6, link_key, 16);
+	rec[22] = link_key_type;
+	lseek(fd, pos, SEEK_SET);
+	write(fd, rec, KEY_SIZE);
+	close(fd);
 }
 
 static void stop_stack(void)
@@ -393,6 +434,7 @@ static int send_acl(uint16_t cid, const uint8_t *data, int len)
 		if (write_all(pkt, 5 + chunk) != 0) return -1;
 		off += chunk;
 		first = 0;
+		acl_in_flight++;
 	}
 	return 0;
 }
@@ -473,10 +515,11 @@ static void maybe_test_reports(void)
 		ox_status("state connected");
 		if (!test_bursts) return;
 	}
+	if (!test_bursts) return;
 	if ((report_ticks++ % 5) != 0) return;
-	send_acl(intr->local, down, 10);
-	send_acl(intr->local, up, 10);
-	send_acl(intr->local, mouse, 7);
+	send_acl(intr->remote, down, 10);
+	send_acl(intr->remote, up, 10);
+	send_acl(intr->remote, mouse, 7);
 	reports_sent++;
 	printf("test burst %d\n", reports_sent);
 	fflush(stdout);
@@ -486,7 +529,7 @@ static int de_total(const uint8_t *p, int n)
 {
 	int size_index, hlen, blen;
 	if (n < 1) return -1;
-	size_index = p[0] & 0x1f;
+	size_index = p[0] & 0x07;
 	hlen = 1;
 	blen = 0;
 	switch (size_index) {
@@ -621,80 +664,116 @@ static void build_record(void)
 	fflush(stdout);
 }
 
-static void sdp_reply(struct ch *c, uint16_t tid, uint16_t max_count, int offset)
+static int sdp_match(const uint8_t *p, int n)
 {
-	uint8_t lists[800];
-	buf b;
-	int outer, take, cont_len, room;
-	uint8_t pkt[700];
-	int plen, count;
-	b.p = lists;
-	b.n = 0;
-	b.cap = (int)sizeof(lists);
-	outer = b_seq(&b);
-	if (sdp_record_len + b.n < b.cap) {
-		memcpy(b.p + b.n, sdp_record, (size_t)sdp_record_len);
-		b.n += sdp_record_len;
+	static const uint8_t base[12] = { 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb };
+	int off = (p[0] & 0x07) == 5 ? 2 : 3;
+	while (off < n) {
+		int sz = de_total(p + off, n - off);
+		const uint8_t *u = p + off + 1;
+		uint32_t uuid;
+		if (sz < 0) return 0;
+		if (p[off] == 0x19) uuid = (uint32_t)((u[0] << 8) | u[1]);
+		else if (p[off] == 0x1a || p[off] == 0x1c) {
+			uuid = ((uint32_t)u[0] << 24) | ((uint32_t)u[1] << 16) | ((uint32_t)u[2] << 8) | u[3];
+			if (p[off] == 0x1c && memcmp(u + 4, base, 12) != 0) return 0;
+		} else return 0;
+		if (uuid != 0x1124 && uuid != 0x0100 && uuid != 0x0011 && uuid != 0x0013 && uuid != 0x1002) return 0;
+		off += sz;
 	}
-	b_seq_end(&b, outer);
-	if (offset < 0 || offset > b.n) offset = 0;
-	if (max_count == 0 || max_count > 65535) max_count = 65535;
-	take = b.n - offset;
-	if (take > (int)max_count) take = (int)max_count;
+	return 1;
+}
+
+static void sdp_send(struct ch *c, uint8_t pdu, uint16_t tid, const uint8_t *body, int len)
+{
+	uint8_t pkt[700];
+	if (len + 5 > (int)sizeof(pkt)) return;
+	pkt[0] = pdu;
+	pkt[1] = (uint8_t)(tid >> 8);
+	pkt[2] = (uint8_t)tid;
+	pkt[3] = (uint8_t)(len >> 8);
+	pkt[4] = (uint8_t)len;
+	memcpy(pkt + 5, body, (size_t)len);
+	send_acl(c->remote, pkt, 5 + len);
+}
+
+static void sdp_reply(struct ch *c, uint8_t pdu, uint16_t tid, const uint8_t *data, int size, uint16_t max_count, int offset)
+{
+	uint8_t body[700];
+	int take, room, n;
+	if (offset < 0 || offset > size) offset = 0;
+	take = size - offset;
+	if (max_count && take > (int)max_count) take = (int)max_count;
 	room = (int)c->mtu - 16;
 	if (room < 32) room = 32;
 	if (take > room) take = room;
 	if (take > 600) take = 600;
-	if (take < 0) take = 0;
-	cont_len = (offset + take < b.n) ? 2 : 0;
-	count = take;
-	plen = 2 + count + 1 + cont_len;
-	pkt[0] = 0x07;
-	pkt[1] = (uint8_t)(tid >> 8);
-	pkt[2] = (uint8_t)tid;
-	pkt[3] = (uint8_t)(plen >> 8);
-	pkt[4] = (uint8_t)plen;
-	pkt[5] = (uint8_t)(count >> 8);
-	pkt[6] = (uint8_t)count;
-	memcpy(pkt + 7, lists + offset, (size_t)take);
-	pkt[7 + take] = (uint8_t)cont_len;
-	if (cont_len) {
+	body[0] = (uint8_t)(take >> 8);
+	body[1] = (uint8_t)take;
+	memcpy(body + 2, data + offset, (size_t)take);
+	n = 2 + take;
+	if (offset + take < size) {
 		int next = offset + take;
-		pkt[8 + take] = (uint8_t)(next >> 8);
-		pkt[9 + take] = (uint8_t)next;
-	}
-	printf("sdp response off %d take %d/%d max %u mtu %u\n", offset, take, b.n, max_count, c->mtu);
-	send_acl(c->local, pkt, 8 + take + cont_len);
+		body[n++] = 2;
+		body[n++] = (uint8_t)(next >> 8);
+		body[n++] = (uint8_t)next;
+	} else body[n++] = 0;
+	printf("sdp response %02x off %d take %d/%d max %u mtu %u\n", pdu, offset, take, size, max_count, c->mtu);
+	sdp_send(c, pdu, tid, body, n);
 }
 
 static void on_sdp(struct ch *c, const uint8_t *p, int n)
 {
+	uint8_t lists[800];
+	buf b;
 	uint16_t tid, max_count;
-	int off, sz;
+	int off = 5, sz, outer, offset = 0, match = 1;
 	if (n < 5) return;
-	printf("sdp pdu %02x len %d\n", p[0], n);
-	if (p[0] != 0x06 && p[0] != 0x04 && p[0] != 0x02) return;
+	log_hex("sdp", p, n);
 	tid = (uint16_t)((p[1] << 8) | p[2]);
-	off = 5;
-	sz = de_total(p + off, n - off);
-	if (sz < 0) {
-		sdp_reply(c, tid, 65535, 0);
-		return;
-	}
-	off += sz;
-	if (off + 2 > n) {
-		sdp_reply(c, tid, 65535, 0);
-		return;
-	}
+	if (p[0] == 0x04) {
+		static const uint8_t handle[4] = { 0x00, 0x01, 0x00, 0x01 };
+		static const uint8_t invalid[2] = { 0x00, 0x02 };
+		if (n < 9) return;
+		if (memcmp(p + off, handle, 4) != 0) {
+			sdp_send(c, 0x01, tid, invalid, 2);
+			return;
+		}
+		off += 4;
+	} else if (p[0] == 0x02 || p[0] == 0x06) {
+		sz = de_total(p + off, n - off);
+		if (sz < 0) return;
+		match = sdp_match(p + off, sz);
+		off += sz;
+	} else return;
+	if (off + 2 > n) return;
 	max_count = (uint16_t)((p[off] << 8) | p[off + 1]);
 	off += 2;
-	sz = de_total(p + off, n - off);
-	if (sz > 0) off += sz;
-	{
-		int cont = 0;
-		if (off < n && p[off] == 2 && off + 3 <= n) cont = (p[off + 1] << 8) | p[off + 2];
-		sdp_reply(c, tid, max_count, cont);
+	if (p[0] == 0x02) {
+		uint8_t found[9] = { 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 };
+		uint8_t empty[5] = { 0, 0, 0, 0, 0 };
+		printf("sdp search match %d\n", match);
+		sdp_send(c, 0x03, tid, match ? found : empty, match ? 9 : 5);
+		return;
 	}
+	sz = de_total(p + off, n - off);
+	if (sz < 0) return;
+	off += sz;
+	if (off + 3 <= n && p[off] == 2) offset = (p[off + 1] << 8) | p[off + 2];
+	if (p[0] == 0x04) {
+		sdp_reply(c, 0x05, tid, sdp_record, sdp_record_len, max_count, offset);
+		return;
+	}
+	b.p = lists;
+	b.n = 0;
+	b.cap = (int)sizeof(lists);
+	outer = b_seq(&b);
+	if (match && sdp_record_len + b.n < b.cap) {
+		memcpy(b.p + b.n, sdp_record, (size_t)sdp_record_len);
+		b.n += sdp_record_len;
+	}
+	b_seq_end(&b, outer);
+	sdp_reply(c, 0x07, tid, lists, b.n, max_count, offset);
 }
 
 static void on_hid(struct ch *c, const uint8_t *p, int n)
@@ -708,10 +787,10 @@ static void on_hid(struct ch *c, const uint8_t *p, int n)
 	if ((p[0] & 0xf0) == 0x60) {
 		rsp[0] = 0xa0;
 		rsp[1] = 0x01;
-		send_acl(c->local, rsp, 2);
+		send_acl(c->remote, rsp, 2);
 		return;
 	}
-	send_acl(c->local, rsp, 1);
+	send_acl(c->remote, rsp, 1);
 }
 
 static void on_l2cap(const uint8_t *p, int n)
@@ -857,6 +936,19 @@ static void on_acl(const uint8_t *p, int n)
 	}
 }
 
+static void reset_link(void)
+{
+	connected = 0;
+	encrypted = 0;
+	sent_test = 0;
+	acl_in_flight = 0;
+	acl_asm_len = 0;
+	acl_asm_need = 0;
+	mouse_x = mouse_y = mouse_wheel = mouse_pan = 0;
+	mouse_buttons = 0;
+	memset(channels, 0, sizeof(channels));
+}
+
 static void on_event(const uint8_t *p, int n)
 {
 	uint8_t code;
@@ -864,6 +956,12 @@ static void on_event(const uint8_t *p, int n)
 	uint8_t param[32];
 	if (n < 2) return;
 	code = p[0];
+	if (code == 0x13 && n >= 3) {
+		int i;
+		for (i = 0; i < p[2] && 3 + i * 4 + 4 <= n; i++) acl_in_flight -= p[5 + i * 4] | (p[6 + i * 4] << 8);
+		if (acl_in_flight < 0) acl_in_flight = 0;
+		return;
+	}
 	printf("evt %02x len %u\n", code, p[1]);
 	if (code == 0x0e && n >= 6) {
 		opcode = (uint16_t)(p[3] | (p[4] << 8));
@@ -907,7 +1005,8 @@ static void on_event(const uint8_t *p, int n)
 	}
 	if (code == 0x05) {
 		printf("disconnected\n");
-		connected = 0;
+		reset_link();
+		ox_status("state waiting");
 		return;
 	}
 	if (code == 0x08 && n >= 5) {
@@ -918,7 +1017,7 @@ static void on_event(const uint8_t *p, int n)
 	if (code == 0x17 && n >= 8) {
 		printf("link key request\n");
 		memcpy(param, p + 2, 6);
-		if (have_key && memcmp(p + 2, peer, 6) == 0) {
+		if (find_key(p + 2)) {
 			memcpy(param + 6, link_key, 16);
 			hci_cmd(0x040b, param, 22);
 		} else {
@@ -930,9 +1029,8 @@ static void on_event(const uint8_t *p, int n)
 		memcpy(peer, p + 2, 6);
 		memcpy(link_key, p + 8, 16);
 		link_key_type = p[24];
-		have_key = 1;
 		have_peer = 1;
-		save_key();
+		save_key(p + 2);
 		printf("link key type %u saved\n", link_key_type);
 		return;
 	}
@@ -999,7 +1097,7 @@ static int pull_h4(void)
 	return 1;
 }
 
-static int pump(int timeout_ms)
+static int pump(int timeout_ms, int extra_fd)
 {
 	fd_set fds;
 	struct timeval tv;
@@ -1007,9 +1105,11 @@ static int pump(int timeout_ms)
 	int n;
 	FD_ZERO(&fds);
 	FD_SET(hci_fd, &fds);
+	if (extra_fd >= 0) FD_SET(extra_fd, &fds);
 	tv.tv_sec = timeout_ms / 1000;
 	tv.tv_usec = (timeout_ms % 1000) * 1000;
-	if (select(hci_fd + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
+	if (select((extra_fd > hci_fd ? extra_fd : hci_fd) + 1, &fds, NULL, NULL, &tv) <= 0) return 0;
+	if (!FD_ISSET(hci_fd, &fds)) return 0;
 	n = (int)read(hci_fd, tmp, sizeof(tmp));
 	if (n <= 0) return -1;
 	if (rxlen + n > (int)sizeof(rxbuf)) rxlen = 0;
@@ -1026,7 +1126,7 @@ static int wait_cmd(uint16_t opcode, int ms)
 	cmd_status = -1;
 	while (left > 0) {
 		if (cmd_done == opcode) return cmd_status;
-		if (pump(50) < 0) return -1;
+		if (pump(50, -1) < 0) return -1;
 		left -= 50;
 	}
 	printf("timeout %04x\n", opcode);
@@ -1054,8 +1154,47 @@ static void release_inputs(void)
 		if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
 	}
 	if (!intr) return;
-	send_acl(intr->local, zero_key, 10);
-	send_acl(intr->local, zero_mouse, 7);
+	send_acl(intr->remote, zero_key, 10);
+	send_acl(intr->remote, zero_mouse, 7);
+}
+
+static int take_axis(int *value)
+{
+	int n = *value;
+	if (n > 127) n = 127;
+	if (n < -127) n = -127;
+	*value -= n;
+	return n;
+}
+
+static int mouse_pending(void)
+{
+	return mouse_x || mouse_y || mouse_wheel || mouse_pan;
+}
+
+static void send_mouse(void)
+{
+	struct ch *intr = NULL;
+	uint8_t rpt[7] = { 0xa1, 0x02, 0, 0, 0, 0, 0 };
+	int i;
+	for (i = 0; i < CH_MAX; i++) {
+		if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
+	}
+	if (!intr) {
+		mouse_x = mouse_y = mouse_wheel = mouse_pan = 0;
+		return;
+	}
+	rpt[2] = mouse_buttons;
+	rpt[3] = (uint8_t)take_axis(&mouse_x);
+	rpt[4] = (uint8_t)take_axis(&mouse_y);
+	rpt[5] = (uint8_t)take_axis(&mouse_wheel);
+	rpt[6] = (uint8_t)take_axis(&mouse_pan);
+	send_acl(intr->remote, rpt, 7);
+}
+
+static void flush_mouse(void)
+{
+	if (mouse_pending() && acl_in_flight < 2) send_mouse();
 }
 
 static void handle_client_line(char *line)
@@ -1071,7 +1210,7 @@ static void handle_client_line(char *line)
 		for (i = 0; i < CH_MAX; i++) {
 			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
 		}
-		if (intr) send_acl(intr->local, rpt, 10);
+		if (intr) send_acl(intr->remote, rpt, 10);
 	} else if (strncmp(line, "mouse ", 6) == 0 && sscanf(line + 6, "%d %d", &dx, &dy) == 2) {
 		uint8_t rpt[7] = { 0xa1, 0x02, 0, 0, 0, 0, 0 };
 		struct ch *intr = NULL;
@@ -1081,37 +1220,32 @@ static void handle_client_line(char *line)
 		for (i = 0; i < CH_MAX; i++) {
 			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
 		}
-		if (intr) send_acl(intr->local, rpt, 7);
+		if (intr) send_acl(intr->remote, rpt, 7);
 	} else if (strncmp(line, "kbd ", 4) == 0) {
 		int mod, k0, k1, k2, k3, k4, k5;
 		struct ch *intr = NULL;
 		int i;
 		uint8_t rpt[10];
 		if (sscanf(line + 4, "%d %d %d %d %d %d %d", &mod, &k0, &k1, &k2, &k3, &k4, &k5) != 7) return;
+		if (mouse_pending()) send_mouse();
 		rpt[0] = 0xa1; rpt[1] = 0x01; rpt[2] = (uint8_t)mod; rpt[3] = 0;
 		rpt[4] = (uint8_t)k0; rpt[5] = (uint8_t)k1; rpt[6] = (uint8_t)k2;
 		rpt[7] = (uint8_t)k3; rpt[8] = (uint8_t)k4; rpt[9] = (uint8_t)k5;
 		for (i = 0; i < CH_MAX; i++) {
 			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
 		}
-		if (intr) send_acl(intr->local, rpt, 10);
+		if (intr) send_acl(intr->remote, rpt, 10);
 	} else if (strncmp(line, "pad ", 4) == 0) {
-		int buttons, dx, dy, wheel, pan;
-		struct ch *intr = NULL;
-		int i;
-		uint8_t rpt[7];
+		int buttons, dx, dy, wheel, pan, changed;
 		if (sscanf(line + 4, "%d %d %d %d %d", &buttons, &dx, &dy, &wheel, &pan) != 5) return;
-		rpt[0] = 0xa1;
-		rpt[1] = 0x02;
-		rpt[2] = (uint8_t)buttons;
-		rpt[3] = (uint8_t)dx;
-		rpt[4] = (uint8_t)dy;
-		rpt[5] = (uint8_t)wheel;
-		rpt[6] = (uint8_t)pan;
-		for (i = 0; i < CH_MAX; i++) {
-			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
-		}
-		if (intr) send_acl(intr->local, rpt, 7);
+		changed = (uint8_t)buttons != mouse_buttons;
+		if (changed && mouse_pending()) send_mouse();
+		mouse_buttons = (uint8_t)buttons;
+		mouse_x += dx;
+		mouse_y += dy;
+		mouse_wheel += wheel;
+		mouse_pan += pan;
+		if (changed) send_mouse();
 	} else if (strncmp(line, "cons ", 5) == 0) {
 		int usage;
 		struct ch *intr = NULL;
@@ -1123,9 +1257,22 @@ static void handle_client_line(char *line)
 		for (i = 0; i < CH_MAX; i++) {
 			if (channels[i].used && channels[i].open && channels[i].psm == 0x0013) intr = &channels[i];
 		}
-		if (intr) send_acl(intr->local, rpt, 4);
+		if (intr) send_acl(intr->remote, rpt, 4);
+	} else if (strcmp(line, "sleep") == 0) {
+		uint8_t rpt[3] = { 0xa1, 0x04, 0x01 };
+		int i;
+		for (i = 0; i < CH_MAX; i++) {
+			if (!channels[i].used || !channels[i].open || channels[i].psm != 0x0013) continue;
+			send_acl(channels[i].remote, rpt, 3);
+			rpt[2] = 0;
+			send_acl(channels[i].remote, rpt, 3);
+		}
 	} else if (strcmp(line, "stop") == 0) {
-		session_stop = 1;
+		if (connected) {
+			uint8_t param[3] = { (uint8_t)con_handle, (uint8_t)(con_handle >> 8), 0x13 };
+			release_inputs();
+			hci_cmd(0x0406, param, 3);
+		}
 	}
 }
 
@@ -1133,8 +1280,6 @@ static int read_client(void)
 {
 	char tmp[256];
 	char line[128];
-	static char acc[256];
-	static int acc_n;
 	int n, i;
 	if (client_fd < 0) return 0;
 	n = (int)read(client_fd, tmp, sizeof(tmp));
@@ -1144,15 +1289,15 @@ static int read_client(void)
 		return -1;
 	}
 	for (i = 0; i < n; i++) {
-		if (tmp[i] == '\n' || acc_n >= (int)sizeof(acc) - 1) {
-			int len = acc_n;
+		if (tmp[i] == '\n' || client_acc_n >= (int)sizeof(client_acc) - 1) {
+			int len = client_acc_n;
 			if (len > (int)sizeof(line) - 1) len = (int)sizeof(line) - 1;
-			memcpy(line, acc, (size_t)len);
+			memcpy(line, client_acc, (size_t)len);
 			line[len] = 0;
-			acc_n = 0;
+			client_acc_n = 0;
 			if (line[0]) handle_client_line(line);
 		} else {
-			acc[acc_n++] = tmp[i];
+			client_acc[client_acc_n++] = tmp[i];
 		}
 	}
 	return 0;
@@ -1164,6 +1309,25 @@ void ox_set_name(const char *name)
 	snprintf(device_name, sizeof(device_name), "%s", name);
 }
 
+static void drop_link(void)
+{
+	uint8_t off = 0;
+	uint8_t param[3];
+	int i;
+	if (hci_fd < 0) return;
+	hci_cmd(0x0c1a, &off, 1);
+	wait_cmd(0x0c1a, 500);
+	if (connected) {
+		param[0] = (uint8_t)con_handle;
+		param[1] = (uint8_t)(con_handle >> 8);
+		param[2] = 0x13;
+		hci_cmd(0x0406, param, 3);
+		for (i = 0; i < 40 && connected; i++) if (pump(50, -1) < 0) break;
+	}
+	hci_cmd(0x0c03, NULL, 0);
+	wait_cmd(0x0c03, 1000);
+}
+
 int ox_session(int client, int bursts)
 {
 	uint8_t name[248];
@@ -1171,12 +1335,14 @@ int ox_session(int client, int bursts)
 	uint8_t cod[3] = { 0xc0, 0x25, 0x00 };
 	uint8_t one = 1;
 	uint8_t scan = 3;
-	int i;
+	uint8_t policy[2] = { 0x01, 0x00 };
+	void (*old_term)(int);
+	void (*old_int)(int);
 	client_fd = client;
 	test_bursts = bursts;
 	session_stop = 0;
 	restored = 0;
-	{
+	if (client < 0) {
 		FILE *f = fopen("/var/root/com.fuckyouryan.onyx.rollback.plist", "w");
 		if (f) {
 			fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -1195,11 +1361,11 @@ int ox_session(int client, int bursts)
 	}
 	restored = 0;
 	memset(unloaded, 0, sizeof(unloaded));
-	connected = 0;
-	encrypted = 0;
+	reset_link();
 	hci_fd = -1;
 	wake_fd = -1;
-	sent_test = 0;
+	rxlen = 0;
+	client_acc_n = 0;
 	reports_sent = 0;
 	report_ticks = 0;
 	if (client_fd >= 0) {
@@ -1209,12 +1375,14 @@ int ox_session(int client, int bursts)
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGALRM, on_signal);
-	signal(SIGTERM, on_signal);
-	if (client < 0) signal(SIGHUP, on_signal);
+	old_term = signal(SIGTERM, on_signal);
+	old_int = signal(SIGINT, on_signal);
+	signal(SIGSEGV, on_crash);
+	signal(SIGBUS, on_crash);
+	signal(SIGABRT, on_crash);
 	alarm(client >= 0 ? 0 : 100);
 	ox_status("state starting");
 	printf("onyx-hid start\n");
-	load_key();
 	read_registry();
 	build_record();
 	stop_stack();
@@ -1245,22 +1413,29 @@ int ox_session(int client, int bursts)
 	snprintf((char *)name, sizeof(name), "%s", device_name);
 	hci_cmd(0x0c13, name, 248);
 	wait_cmd(0x0c13, 1000);
+	hci_cmd(0x080f, policy, 2);
+	wait_cmd(0x080f, 1000);
 	hci_cmd(0x0c1a, &scan, 1);
 	wait_cmd(0x0c1a, 1000);
 	ox_status("state waiting");
 	printf("READY %s %02x:%02x:%02x:%02x:%02x:%02x\n", device_name, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 	fflush(stdout);
-	for (i = 0; i < 8000; i++) {
-		if (read_client() < 0 || session_stop) break;
-		if (pump(100) < 0) break;
+	while (!session_stop) {
+		if (read_client() < 0) break;
+		flush_mouse();
+		if (pump(100, client_fd) < 0) break;
+		flush_mouse();
 		if (test_bursts && sent_test) maybe_test_reports();
 		if (test_bursts && reports_sent >= 12) break;
 	}
 	release_inputs();
+	drop_link();
 	ox_status("state idle");
 	printf("onyx-hid stopping reports=%d\n", reports_sent);
 	restore_jobs();
-	run("launchctl unload /var/root/com.fuckyouryan.onyx.rollback.plist");
+	run("launchctl unload /var/root/com.fuckyouryan.onyx.rollback.plist >/dev/null 2>&1");
+	signal(SIGTERM, old_term);
+	signal(SIGINT, old_int);
 	printf("onyx-hid done\n");
 	return reports_sent ? 0 : 2;
 }

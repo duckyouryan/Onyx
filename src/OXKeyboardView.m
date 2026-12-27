@@ -1,5 +1,6 @@
 #import "OXKeyboardView.h"
 
+#import <CoreText/CoreText.h>
 #import <stdio.h>
 #import <time.h>
 #import <sys/stat.h>
@@ -7,6 +8,29 @@
 static UIColor *OXK(int rgb)
 {
 	return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1.0];
+}
+
+static UIFont *OXFont(CGFloat size)
+{
+	UIFont *font = [UIFont fontWithName:@"SFCompactText-Regular" size:size];
+	return font ?: [UIFont systemFontOfSize:size];
+}
+
+static NSAttributedString *OXText(NSString *text, NSDictionary *attrs)
+{
+	return [[NSAttributedString alloc] initWithString:text attributes:attrs];
+}
+
+static CGRect OXInk(NSString *text, NSDictionary *attrs)
+{
+	UIFont *font = attrs[NSFontAttributeName];
+	CTFontRef ct = CTFontCreateWithName((__bridge CFStringRef)font.fontName, font.pointSize, NULL);
+	NSDictionary *coreAttrs = @{ (__bridge NSString *)kCTFontAttributeName: (__bridge id)ct };
+	CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)OXText(text, coreAttrs));
+	CGRect ink = CTLineGetBoundsWithOptions(line, kCTLineBoundsUseGlyphPathBounds);
+	CFRelease(line);
+	CFRelease(ct);
+	return ink;
 }
 
 static FILE *OXLogFile(void)
@@ -51,6 +75,10 @@ static BOOL OXModSymbol(NSString *symbol)
 @property (nonatomic, assign) CGRect hit;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *alt;
+@property (nonatomic, copy) NSString *rus;
+@property (nonatomic, copy) NSString *altRus;
+@property (nonatomic, assign) BOOL digit;
+@property (nonatomic, assign) CGFloat extraPad;
 @property (nonatomic, copy) NSString *symbol;
 @property (nonatomic, copy) NSString *fnSymbol;
 @property (nonatomic, assign) int usage;
@@ -65,16 +93,23 @@ static BOOL OXModSymbol(NSString *symbol)
 @property (nonatomic, assign) BOOL letter;
 @property (nonatomic, assign) BOOL caps;
 @property (nonatomic, assign) int down;
+@property (nonatomic, assign) BOOL latched;
+@property (nonatomic, assign) int corner;
+- (BOOL)active;
 @end
 
 @implementation OXKey
+- (BOOL)active
+{
+	return self.down > 0 || self.latched;
+}
 @end
 
 static NSString *OXKeyDesc(OXKey *key)
 {
 	if (!key) return @"nil";
-	return [NSString stringWithFormat:@"title=%@ alt=%@ sym=%@ fnSym=%@ usage=%d mod=%d fnUsage=%d fnCons=%d fnKey=%d touch=%d caps=%d letter=%d side=%d down=%d",
-		key.title, key.alt, key.symbol, key.fnSymbol, key.usage, key.modifier, key.fnUsage, key.fnConsumer,
+	return [NSString stringWithFormat:@"title=%@ alt=%@ rus=%@ altRus=%@ digit=%d sym=%@ fnSym=%@ usage=%d mod=%d fnUsage=%d fnCons=%d fnKey=%d touch=%d caps=%d letter=%d side=%d down=%d",
+		key.title, key.alt, key.rus, key.altRus, key.digit, key.symbol, key.fnSymbol, key.usage, key.modifier, key.fnUsage, key.fnConsumer,
 		key.fnKey, key.touchID, key.caps, key.letter, key.arrowSide, key.down];
 }
 
@@ -176,28 +211,28 @@ static NSString *OXKeyDesc(OXKey *key)
 		],
 		@[
 			[self key:@"tab" alt:nil w:1.5 usage:0x2b mod:0],
-			[self letter:@"Q" usage:0x14], [self letter:@"W" usage:0x1a], [self letter:@"E" usage:0x08],
-			[self letter:@"R" usage:0x15], [self letter:@"T" usage:0x17], [self letter:@"Y" usage:0x1c],
-			[self letter:@"U" usage:0x18], [self letter:@"I" usage:0x0c], [self letter:@"O" usage:0x12],
-			[self letter:@"P" usage:0x13],
+			[self letter:@"Q" usage:0x14 rus:@"Й"], [self letter:@"W" usage:0x1a rus:@"Ц"], [self letter:@"E" usage:0x08 rus:@"У"],
+			[self letter:@"R" usage:0x15 rus:@"К"], [self letter:@"T" usage:0x17 rus:@"Е"], [self letter:@"Y" usage:0x1c rus:@"Н"],
+			[self letter:@"U" usage:0x18 rus:@"Г"], [self letter:@"I" usage:0x0c rus:@"Ш"], [self letter:@"O" usage:0x12 rus:@"Щ"],
+			[self letter:@"P" usage:0x13 rus:@"З"],
 			[self key:@"[" alt:@"{" w:1 usage:0x2f mod:0],
 			[self key:@"]" alt:@"}" w:1 usage:0x30 mod:0],
 			[self key:@"\\" alt:@"|" w:1 usage:0x31 mod:0]
 		],
 		@[
 			[self capsKey],
-			[self letter:@"A" usage:0x04], [self letter:@"S" usage:0x16], [self letter:@"D" usage:0x07],
-			[self letter:@"F" usage:0x09], [self letter:@"G" usage:0x0a], [self letter:@"H" usage:0x0b],
-			[self letter:@"J" usage:0x0d], [self letter:@"K" usage:0x0e], [self letter:@"L" usage:0x0f],
+			[self letter:@"A" usage:0x04 rus:@"Ф"], [self letter:@"S" usage:0x16 rus:@"Ы"], [self letter:@"D" usage:0x07 rus:@"В"],
+			[self letter:@"F" usage:0x09 rus:@"А"], [self letter:@"G" usage:0x0a rus:@"П"], [self letter:@"H" usage:0x0b rus:@"Р"],
+			[self letter:@"J" usage:0x0d rus:@"О"], [self letter:@"K" usage:0x0e rus:@"Л"], [self letter:@"L" usage:0x0f rus:@"Д"],
 			[self key:@";" alt:@":" w:1 usage:0x33 mod:0],
 			[self key:@"'" alt:@"\"" w:1 usage:0x34 mod:0],
 			[self key:@"return" alt:nil w:1.75 usage:0x28 mod:0]
 		],
 		@[
 			[self shiftKey:0x02],
-			[self letter:@"Z" usage:0x1d], [self letter:@"X" usage:0x1b], [self letter:@"C" usage:0x06],
-			[self letter:@"V" usage:0x19], [self letter:@"B" usage:0x05], [self letter:@"N" usage:0x11],
-			[self letter:@"M" usage:0x10],
+			[self letter:@"Z" usage:0x1d rus:@"Я"], [self letter:@"X" usage:0x1b rus:@"Ч"], [self letter:@"C" usage:0x06 rus:@"С"],
+			[self letter:@"V" usage:0x19 rus:@"М"], [self letter:@"B" usage:0x05 rus:@"И"], [self letter:@"N" usage:0x11 rus:@"Т"],
+			[self letter:@"M" usage:0x10 rus:@"Ь"],
 			[self key:@"," alt:@"<" w:1 usage:0x36 mod:0],
 			[self key:@"." alt:@">" w:1 usage:0x37 mod:0],
 			[self key:@"/" alt:@"?" w:1 usage:0x38 mod:0],
@@ -206,6 +241,8 @@ static NSString *OXKeyDesc(OXKey *key)
 		[self bottomRow]
 	];
 	[self markFn:rows];
+	[self markCorners:rows];
+	[self markRussian:rows];
 
 	CGFloat y = y0;
 	for (NSArray *row in rows) {
@@ -252,10 +289,11 @@ static NSString *OXKeyDesc(OXKey *key)
 	[self.keys addObjectsFromArray:extra];
 }
 
-- (OXKey *)letter:(NSString *)title usage:(int)usage
+- (OXKey *)letter:(NSString *)title usage:(int)usage rus:(NSString *)rus
 {
 	OXKey *key = [self key:title alt:nil w:1 usage:usage mod:0];
 	key.letter = YES;
+	key.rus = rus;
 	return key;
 }
 
@@ -312,7 +350,7 @@ static NSString *OXKeyDesc(OXKey *key)
 	NSString *c4 = self.macLayout ? @"" : @"Alt";
 	NSString *c5 = self.macLayout ? @"" : @"Ctrl";
 	OXKey *fn = [self key:@"" alt:nil w:1 usage:0 mod:0];
-	fn.symbol = @"fn";
+	fn.symbol = @"globe";
 	fn.fnKey = YES;
 	OXKey *stack = [self key:@"" alt:nil w:1 usage:0x52 mod:0];
 	// No arrowtriangle.up.fill; PNG is the outer contour of arrowtriangle.up.
@@ -358,13 +396,49 @@ static NSString *OXKeyDesc(OXKey *key)
 	}
 }
 
-- (BOOL)lettersUpper
+- (void)markRussian:(NSArray *)rows
 {
-	BOOL shift = NO;
-	for (OXKey *key in self.keys) {
-		if (key.down && (key.modifier == 0x02 || key.modifier == 0x20)) shift = YES;
+	// Standard ЙЦУКЕН on a US board: the Cyrillic letters that live on
+	// punctuation keys, plus the period on the slash key.
+	for (NSArray *row in rows) {
+		for (OXKey *key in row) {
+			if (key.usage == 0x35) key.rus = @"Ё"; // `
+			if (key.usage == 0x35) key.altRus = @"Ё"; // ` RU shifted
+			if (key.usage == 0x35 || (key.usage >= 0x1e && key.usage <= 0x27)) key.digit = YES;
+			if (key.usage == 0x1f) key.altRus = @"\""; // 2 RU shifted
+			if (key.usage == 0x20) key.altRus = @"№"; // 3 RU shifted
+			if (key.usage == 0x21) key.altRus = @";"; // 4 RU shifted
+			if (key.usage == 0x23) key.altRus = @":"; // 6 RU shifted
+			if (key.usage == 0x24) key.altRus = @"?"; // 7 RU shifted
+			if (key.usage == 0x31) { key.altRus = @"/"; key.extraPad = 4.0; } // \ RU shifted, wider insets
+			if (key.usage == 0x38) key.altRus = @","; // / RU shifted
+			if (key.usage == 0x2f) key.rus = @"Х"; // [
+			if (key.usage == 0x30) key.rus = @"Ъ"; // ]
+			if (key.usage == 0x33) key.rus = @"Ж"; // ;
+			if (key.usage == 0x34) key.rus = @"Э"; // '
+			if (key.usage == 0x36) key.rus = @"Б"; // ,
+			if (key.usage == 0x37) key.rus = @"Ю"; // .
+			if (key.usage == 0x38) key.rus = @"."; // /
+		}
 	}
-	return shift != self.capsLock;
+}
+
+- (void)markCorners:(NSArray *)rows
+{
+	for (NSArray *row in rows) {
+		for (OXKey *key in row) {
+			if (key.usage == 0x29 || key.caps || key.modifier == 0x02) key.corner = 1;
+			if (key.modifier == 0x20 || key.usage == 0x2a) key.corner = 2;
+			if (key.usage == 0x2b) {
+				key.symbol = @"arrow.right.to.line";
+				key.corner = 1;
+			}
+			if (key.usage == 0x28) {
+				key.symbol = @"arrow.turn.down.left";
+				key.corner = 2;
+			}
+		}
+	}
 }
 
 + (UIImage *)icon:(NSString *)name
@@ -386,17 +460,17 @@ static NSString *OXKeyDesc(OXKey *key)
 - (void)drawCentered:(NSString *)text inRect:(CGRect)rect attrs:(NSDictionary *)attrs
 {
 	if (!text.length) return;
-	CGSize size = [text sizeWithAttributes:attrs];
+	CGSize size = [OXText(text, attrs) size];
 	CGPoint origin = CGPointMake(CGRectGetMidX(rect) - size.width / 2.0, CGRectGetMidY(rect) - size.height / 2.0);
-	[text drawAtPoint:origin withAttributes:attrs];
+	[OXText(text, attrs) drawAtPoint:origin];
 }
 
 - (UIFont *)fontOfSize:(CGFloat)size fitting:(NSString *)text width:(CGFloat)width
 {
-	UIFont *font = [UIFont systemFontOfSize:MAX(7.0, size)];
+	UIFont *font = OXFont(MAX(7.0, size));
 	while (size > 7.0 && text.length) {
-		font = [UIFont systemFontOfSize:size];
-		if ([text sizeWithAttributes:@{ NSFontAttributeName: font }].width <= width) return font;
+		font = OXFont(size);
+		if ([OXText(text, @{ NSFontAttributeName: font }) size].width <= width) return font;
 		size -= 0.5;
 	}
 	return font;
@@ -404,7 +478,7 @@ static NSString *OXKeyDesc(OXKey *key)
 
 - (void)drawMenu:(OXKey *)key
 {
-	CGFloat d = MIN(key.frame.size.width, key.frame.size.height) * 0.38;
+	CGFloat d = MIN(key.frame.size.width, key.frame.size.height) * 0.55;
 	CGRect circle = CGRectMake(CGRectGetMidX(key.frame) - d / 2.0, CGRectGetMidY(key.frame) - d / 2.0, d, d);
 	UIBezierPath *path = [UIBezierPath bezierPathWithOvalInRect:circle];
 	path.lineWidth = 2.0;
@@ -412,69 +486,117 @@ static NSString *OXKeyDesc(OXKey *key)
 	[path stroke];
 }
 
+- (CGFloat)padding:(OXKey *)key
+{
+	return MAX(3.0, key.frame.size.height * 0.08) + 2.0 + key.extraPad;
+}
+
+- (void)drawCornerIcon:(NSString *)symbol key:(OXKey *)key right:(BOOL)right top:(BOOL)top
+{
+	UIImage *icon = [OXKeyboardView icon:symbol];
+	if (!icon) return;
+	CGFloat pad = [self padding:key];
+	CGFloat side = MIN(key.frame.size.width, key.frame.size.height) * 0.30;
+	CGFloat x = right ? CGRectGetMaxX(key.frame) - pad - side : key.frame.origin.x + pad;
+	CGFloat y = top ? key.frame.origin.y + pad : CGRectGetMaxY(key.frame) - pad - side;
+	[icon drawInRect:CGRectMake(x, y, side, side)];
+}
+
+- (void)drawCornerText:(NSString *)text key:(OXKey *)key right:(BOOL)right top:(BOOL)top
+{
+	[self drawCornerText:text key:key right:right top:top size:0];
+}
+
+- (void)drawCornerText:(NSString *)text key:(OXKey *)key right:(BOOL)right top:(BOOL)top size:(CGFloat)size
+{
+	if (!text.length) return;
+	CGFloat pad = [self padding:key];
+	CGFloat maxW = MAX(1.0, key.frame.size.width - pad * 2.0);
+	CGFloat want = size > 0 ? size : MAX(9.0, key.frame.size.height * 0.26);
+	UIFont *font = [self fontOfSize:want fitting:text width:maxW];
+	NSDictionary *attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: OXK(0xCFCFCF) };
+	CGRect ink = OXInk(text, attrs);
+	CGFloat x = right ? CGRectGetMaxX(key.frame) - pad - CGRectGetMaxX(ink) : key.frame.origin.x + pad - ink.origin.x;
+	CGFloat baseline = top ? key.frame.origin.y + pad + CGRectGetMaxY(ink) : CGRectGetMaxY(key.frame) - pad - 2.0;
+	[OXText(text, attrs) drawAtPoint:CGPointMake(x, baseline - font.ascender)];
+}
+
 - (void)drawMod:(OXKey *)key symbol:(NSString *)symbol
 {
-	CGFloat inset = MAX(3.0, key.frame.size.height * 0.08);
-	CGFloat side = MIN(key.frame.size.width, key.frame.size.height) * 0.30;
-	UIImage *icon = [OXKeyboardView icon:symbol];
-	if (icon) {
-		CGRect box = CGRectMake(CGRectGetMaxX(key.frame) - side - inset, key.frame.origin.y + inset, side, side);
-		[icon drawInRect:box];
-	}
-	CGFloat padX = MAX(3.0, key.frame.size.width * 0.06);
-	CGFloat maxW = MAX(1.0, key.frame.size.width - padX * 2.0);
-	UIFont *font = [self fontOfSize:MAX(8.0, key.frame.size.height * 0.22) fitting:symbol width:maxW];
-	NSDictionary *attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: OXK(0xCFCFCF) };
-	CGSize size = [symbol sizeWithAttributes:attrs];
-	CGRect textRect = CGRectMake(key.frame.origin.x + padX, CGRectGetMaxY(key.frame) - inset - size.height, maxW, size.height);
-	[self drawCentered:symbol inRect:textRect attrs:attrs];
+	BOOL rightSide = key.modifier == 0x40 || key.modifier == 0x80;
+	[self drawCornerIcon:symbol key:key right:!rightSide top:YES];
+	[self drawCornerText:symbol key:key right:YES top:NO];
+}
+
+- (void)drawGlyph:(NSString *)text at:(CGPoint)center attrs:(NSDictionary *)attrs
+{
+	if (!text.length) return;
+	UIFont *font = attrs[NSFontAttributeName];
+	CGRect ink = OXInk(text, attrs);
+	CGPoint origin = CGPointMake(center.x - CGRectGetMidX(ink), center.y + CGRectGetMidY(ink) - font.ascender);
+	[OXText(text, attrs) drawAtPoint:origin];
 }
 
 - (void)drawPair:(OXKey *)key
 {
-	NSString *top = key.alt ?: @"";
-	NSString *bottom = key.title ?: @"";
 	CGFloat height = key.frame.size.height;
-	CGFloat width = MAX(1.0, key.frame.size.width - 6.0);
-	CGFloat size = height * 0.36;
-	UIFont *font = [UIFont systemFontOfSize:8.0];
-	NSDictionary *attrs = nil;
-	CGFloat glyphH = 8.0;
-	CGFloat pad = 1.0;
-	while (size >= 8.0) {
-		font = [UIFont systemFontOfSize:size];
-		attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: OXK(0xCFCFCF) };
-		CGSize topSize = [top sizeWithAttributes:attrs];
-		CGSize bottomSize = [bottom sizeWithAttributes:attrs];
-		glyphH = MAX(topSize.height, bottomSize.height);
-		pad = (height - 2.0 * glyphH) / 3.0;
-		if (topSize.width <= width && bottomSize.width <= width && pad >= MAX(2.0, height * 0.06)) break;
-		size -= 0.5;
-	}
-	if (!attrs) attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: OXK(0xCFCFCF) };
-	if (pad < 1.0) pad = 1.0;
-	CGRect topRect = CGRectMake(key.frame.origin.x, key.frame.origin.y + pad, key.frame.size.width, glyphH);
-	CGRect bottomRect = CGRectMake(key.frame.origin.x, key.frame.origin.y + pad + glyphH + pad, key.frame.size.width, glyphH);
-	[self drawCentered:top inRect:topRect attrs:attrs];
-	[self drawCentered:bottom inRect:bottomRect attrs:attrs];
+	NSDictionary *attrs = @{ NSFontAttributeName: OXFont(MAX(8.0, height * 0.30)), NSForegroundColorAttributeName: OXK(0xCFCFCF) };
+	CGFloat x = CGRectGetMidX(key.frame);
+	[self drawGlyph:key.alt at:CGPointMake(x, key.frame.origin.y + height * 0.30) attrs:attrs];
+	[self drawGlyph:key.title at:CGPointMake(x, key.frame.origin.y + height * 0.70) attrs:attrs];
 }
 
 - (void)drawSingle:(OXKey *)key
 {
 	NSString *text = key.title.length ? key.title : @" ";
-	if (key.letter && key.title.length) text = [self lettersUpper] ? key.title : [key.title lowercaseString];
-	UIFont *font = [UIFont systemFontOfSize:MAX(10.0, key.frame.size.height * 0.34)];
+	UIFont *font = OXFont(MAX(10.0, key.frame.size.height * 0.34));
 	NSDictionary *attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: OXK(0xCFCFCF) };
-	CGSize size = [text sizeWithAttributes:attrs];
+	CGSize size = [OXText(text, attrs) size];
 	CGRect box = CGRectMake(CGRectGetMidX(key.frame) - size.width / 2.0, CGRectGetMidY(key.frame) - size.height / 2.0, size.width, size.height);
-	[text drawInRect:box withAttributes:attrs];
+	[OXText(text, attrs) drawInRect:box];
+}
+
+- (void)drawLetter:(OXKey *)key
+{
+	NSString *en = key.title;
+	NSString *ru = key.rus;
+	CGFloat size = MAX(10.0, key.frame.size.height * 0.34);
+	[self drawCornerText:en key:key right:NO top:YES size:size];
+	[self drawCornerText:ru key:key right:YES top:NO size:size];
+}
+
+- (void)drawRusPair:(OXKey *)key
+{
+	NSString *ru = key.rus;
+	CGFloat size = MAX(10.0, key.frame.size.height * 0.34);
+	CGFloat altSize = MAX(8.0, key.frame.size.height * 0.30);
+	[self drawCornerText:key.title key:key right:NO top:YES size:size];
+	if (key.alt.length) [self drawCornerText:key.alt key:key right:YES top:YES size:altSize];
+	[self drawCornerText:ru key:key right:YES top:NO size:size];
+}
+
+- (void)drawDigit:(OXKey *)key
+{
+	CGFloat size = MAX(8.0, key.frame.size.height * 0.30);
+	if (key.alt.length) [self drawCornerText:key.alt key:key right:NO top:YES size:size];
+	if (key.altRus.length) [self drawCornerText:key.altRus key:key right:YES top:YES size:size];
+	[self drawCornerText:key.title key:key right:NO top:NO size:size];
+}
+
+- (void)drawShiftPair:(OXKey *)key
+{
+	CGFloat size = MAX(8.0, key.frame.size.height * 0.30);
+	if (key.alt.length) [self drawCornerText:key.alt key:key right:NO top:YES size:size];
+	if (key.altRus.length) [self drawCornerText:key.altRus key:key right:YES top:YES size:size];
+	[self drawCornerText:key.title key:key right:NO top:NO size:size];
+	if (key.rus.length) [self drawCornerText:key.rus key:key right:YES top:NO size:size];
 }
 
 - (void)drawIcon:(NSString *)symbol inRect:(CGRect)frame
 {
 	UIImage *icon = [OXKeyboardView icon:symbol];
 	if (!icon) return;
-	CGFloat scale = [symbol hasPrefix:@"arrowtriangle."] ? 0.70 : 0.42;
+	CGFloat scale = [symbol hasPrefix:@"arrowtriangle."] ? 0.45 : 0.42;
 	CGFloat side = MIN(frame.size.width, frame.size.height) * scale;
 	CGRect box = CGRectMake(CGRectGetMidX(frame) - side / 2.0, CGRectGetMidY(frame) - side / 2.0, side, side);
 	[icon drawInRect:box];
@@ -483,7 +605,7 @@ static NSString *OXKeyDesc(OXKey *key)
 - (void)drawCapsDot:(OXKey *)key
 {
 	CGFloat dot = MAX(4.0, key.frame.size.height * 0.09);
-	CGFloat inset = MAX(4.0, key.frame.size.height * 0.08);
+	CGFloat inset = [self padding:key];
 	UIBezierPath *path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(key.frame.origin.x + inset, key.frame.origin.y + inset, dot, dot)];
 	[(self.capsLock ? OXK(0x3DDC6A) : OXK(0x6A6A6A)) setFill];
 	[path fill];
@@ -494,7 +616,7 @@ static NSString *OXKeyDesc(OXKey *key)
 	CGFloat bw = key.frame.size.width * 0.28;
 	CGFloat bh = MAX(2.0, key.frame.size.height * 0.045);
 	UIBezierPath *bump = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(CGRectGetMidX(key.frame) - bw / 2.0, CGRectGetMaxY(key.frame) - bh - 4.0, bw, bh) cornerRadius:bh / 2.0];
-	[OXK(0xCFCFCF) setFill];
+	[OXK(0x404040) setFill];
 	[bump fill];
 }
 
@@ -502,21 +624,35 @@ static NSString *OXKeyDesc(OXKey *key)
 {
 	(void)rect;
 	NSArray *keys = [self.keys copy];
-	OXLog([NSString stringWithFormat:@"draw begin n=%lu fn=%d caps=%d upper=%d",
-		(unsigned long)keys.count, self.fnDown, self.capsLock, [self lettersUpper]]);
 	@try {
-		NSUInteger index = 0;
 		for (OXKey *key in keys) {
-			OXLog([NSString stringWithFormat:@"draw i=%lu %@", (unsigned long)index, OXKeyDesc(key)]);
-			index++;
 			UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:key.frame cornerRadius:6.0];
-			[(key.down ? OXK(0x303030) : OXK(0x202020)) setFill];
+			[([key active] ? OXK(0x303030) : OXK(0x202020)) setFill];
 			[path fill];
+			if (key.latched) {
+				path.lineWidth = 1.5;
+				[OXK(0xCFCFCF) setStroke];
+				[path stroke];
+			}
 			NSString *symbol = (self.fnDown && key.fnSymbol.length) ? key.fnSymbol : key.symbol;
 			if (key.touchID) {
 				[self drawMenu:key];
+			} else if (key.fnKey) {
+				[self drawCornerText:@"fn" key:key right:YES top:YES];
+				[self drawCornerIcon:symbol key:key right:NO top:NO];
 			} else if (OXModSymbol(symbol)) {
 				[self drawMod:key symbol:symbol];
+			} else if (symbol.length && key.corner) {
+				[self drawCornerIcon:symbol key:key right:key.corner == 2 top:NO];
+			} else if (key.corner) {
+				[self drawCornerText:key.title key:key right:key.corner == 2 top:NO];
+			} else if (key.digit) {
+				[self drawDigit:key];
+			} else if (key.altRus.length) {
+				[self drawShiftPair:key];
+			} else if (key.rus.length) {
+				if (key.letter) [self drawLetter:key];
+				else [self drawRusPair:key];
 			} else if (symbol.length) {
 				[self drawIcon:symbol inRect:key.frame];
 			} else if (key.alt.length) {
@@ -527,7 +663,6 @@ static NSString *OXKeyDesc(OXKey *key)
 			if (key.caps) [self drawCapsDot:key];
 			if ([key.title isEqualToString:@"F"] || [key.title isEqualToString:@"J"]) [self drawBump:key];
 		}
-		OXLog(@"draw end");
 	} @catch (NSException *ex) {
 		OXLog([NSString stringWithFormat:@"exception drawRect %@: %@ stack=%@", ex.name, ex.reason, [ex callStackSymbols]]);
 		@throw;
@@ -553,17 +688,17 @@ static NSString *OXKeyDesc(OXKey *key)
 
 - (void)emit
 {
-	int mod = 0;
+	int mod = self.extraModifier;
 	int usages[6] = {0, 0, 0, 0, 0, 0};
 	int n = 0;
 	self.fnDown = NO;
 	for (OXKey *key in self.keys) {
-		if (!key.down) continue;
+		if (![key active]) continue;
 		if (key.fnKey) self.fnDown = YES;
 		mod |= key.modifier;
 	}
 	for (OXKey *key in self.keys) {
-		if (!key.down || key.fnKey || key.touchID || key.modifier || key.caps) continue;
+		if (![key active] || key.fnKey || key.touchID || key.modifier || key.caps) continue;
 		int usage = key.usage;
 		if (self.fnDown && key.fnUsage) usage = key.fnUsage;
 		if (self.fnDown && key.fnConsumer) continue;
@@ -575,7 +710,7 @@ static NSString *OXKeyDesc(OXKey *key)
 	int consumer = 0;
 	if (self.fnDown) {
 		for (OXKey *key in self.keys) {
-			if (key.down && key.fnConsumer) consumer = key.fnConsumer;
+			if ([key active] && key.fnConsumer) consumer = key.fnConsumer;
 		}
 	}
 	if (self.sendConsumer) self.sendConsumer(consumer);
@@ -583,18 +718,18 @@ static NSString *OXKeyDesc(OXKey *key)
 
 - (void)pulseCaps
 {
-	int mod = 0;
+	int mod = self.extraModifier;
 	int usages[6] = {0, 0, 0, 0, 0, 0};
 	int n = 1;
 	usages[0] = 0x39;
 	BOOL fn = NO;
 	for (OXKey *key in self.keys) {
-		if (!key.down) continue;
+		if (![key active]) continue;
 		if (key.fnKey) fn = YES;
 		mod |= key.modifier;
 	}
 	for (OXKey *key in self.keys) {
-		if (!key.down || key.fnKey || key.touchID || key.modifier || key.caps) continue;
+		if (![key active] || key.fnKey || key.touchID || key.modifier || key.caps) continue;
 		int usage = key.usage;
 		if (fn && key.fnUsage) usage = key.fnUsage;
 		if (fn && key.fnConsumer) continue;
@@ -618,7 +753,9 @@ static NSString *OXKeyDesc(OXKey *key)
 			if (!key) continue;
 			self.touches[[NSValue valueWithNonretainedObject:touch]] = key;
 			key.down++;
-			if (key.touchID && key.down == 1 && self.touchIDTapped) self.touchIDTapped();
+			if (key.down == 1 && key.latched) key.latched = NO;
+			else if (key.down == 2 && !key.caps && !key.touchID) key.latched = YES;
+			if (key.touchID && key.down == 1 && self.touchIDTapped) self.touchIDTapped(key.frame);
 			if (key.caps && key.down == 1) {
 				self.capsLock = !self.capsLock;
 				capsEdge = YES;
@@ -636,15 +773,15 @@ static NSString *OXKeyDesc(OXKey *key)
 - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event
 {
 	(void)event;
-	OXLog([NSString stringWithFormat:@"touchesMoved count=%lu", (unsigned long)touches.count]);
+	BOOL changed = NO;
 	@try {
 		for (UITouch *touch in touches) {
 			NSValue *idv = [NSValue valueWithNonretainedObject:touch];
 			OXKey *was = self.touches[idv];
 			CGPoint p = [touch locationInView:self];
 			OXKey *now = [self keyAt:p];
-			OXLog([NSString stringWithFormat:@"moved p=%@ was=%@ now=%@", NSStringFromCGPoint(p), OXKeyDesc(was), OXKeyDesc(now)]);
 			if (was == now) continue;
+			changed = YES;
 			if (was) was.down = MAX(0, was.down - 1);
 			if (now) {
 				now.down++;
@@ -653,8 +790,10 @@ static NSString *OXKeyDesc(OXKey *key)
 				[self.touches removeObjectForKey:idv];
 			}
 		}
-		[self emit];
-		[self setNeedsDisplay];
+		if (changed) {
+			[self emit];
+			[self setNeedsDisplay];
+		}
 	} @catch (NSException *ex) {
 		OXLog([NSString stringWithFormat:@"exception touchesMoved %@: %@ stack=%@", ex.name, ex.reason, [ex callStackSymbols]]);
 		@throw;
@@ -689,6 +828,26 @@ static NSString *OXKeyDesc(OXKey *key)
 		OXLog([NSString stringWithFormat:@"exception touches%@ %@: %@ stack=%@", phase, ex.name, ex.reason, [ex callStackSymbols]]);
 		@throw;
 	}
+}
+
+- (void)setExtraModifier:(int)extraModifier
+{
+	_extraModifier = extraModifier;
+	[self emit];
+}
+
+- (void)releaseAll
+{
+	BOOL any = NO;
+	for (OXKey *key in self.keys) {
+		if ([key active]) any = YES;
+		key.down = 0;
+		key.latched = NO;
+	}
+	[self.touches removeAllObjects];
+	if (!any) return;
+	[self emit];
+	[self setNeedsDisplay];
 }
 
 - (void)tapUsage:(int)usage

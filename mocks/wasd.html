@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WASD</title>
+<style>
+  body{display:grid;place-items:center;min-height:100vh;margin:0;background:#000}
+  .screen{position:relative;width:min(1024px,100vw);aspect-ratio:4/3;background:#151515;overflow:hidden;container-type:inline-size;font-family:-apple-system,"SF Pro Display",Arial,sans-serif;color:#CFCFCF}
+  .k{position:absolute;background:#202020;border-radius:.6cqw;display:grid;place-items:center;color:#CFCFCF;box-sizing:border-box}
+</style>
+</head>
+<body>
+<div class="screen">
+  <!-- WASD cluster -->
+  <div class="k" style="left:30%;bottom:38%;width:11cqw;height:11cqw;font-size:3.5cqw">W</div>
+  <div class="k" style="left:19%;bottom:26%;width:11cqw;height:11cqw;font-size:3.5cqw">A</div>
+  <div class="k" style="left:30%;bottom:14%;width:11cqw;height:11cqw;font-size:3.5cqw">S</div>
+  <div class="k" style="left:41%;bottom:26%;width:11cqw;height:11cqw;font-size:3.5cqw">D</div>
+
+  <!-- left column -->
+  <div class="k" style="left:4%;bottom:38%;width:10cqw;height:8cqw;font-size:2.8cqw">Q</div>
+  <div class="k" style="left:4%;bottom:26%;width:10cqw;height:8cqw;font-size:2.8cqw">E</div>
+  <div class="k" style="left:4%;bottom:14%;width:10cqw;height:8cqw;font-size:2cqw">TAB</div>
+
+  <!-- space -->
+  <div class="k" style="left:19%;bottom:2%;width:33%;height:9%"></div>
+
+  <!-- shift / ctrl -->
+  <div class="k" style="left:55%;bottom:26%;width:17cqw;height:8cqw;font-size:2.4cqw">CTRL</div>
+  <div class="k" style="left:55%;bottom:14%;width:17cqw;height:8cqw;font-size:2.4cqw">SHIFT</div>
+
+  <!-- arrows -->
+  <div class="k" style="left:86.7%;bottom:24%;width:6cqw;height:6cqw;font-size:2.4cqw">▲</div>
+  <div class="k" style="left:80%;bottom:14%;width:6cqw;height:6cqw;font-size:2.4cqw">◀</div>
+  <div class="k" style="left:86.7%;bottom:14%;width:6cqw;height:6cqw;font-size:2.4cqw">▼</div>
+  <div class="k" style="left:93.4%;bottom:14%;width:6cqw;height:6cqw;font-size:2.4cqw">▶</div>
+
+  <!-- weapons 1-4 -->
+  <div class="k" style="left:71%;bottom:44%;width:6cqw;height:6cqw;font-size:2.4cqw">1</div>
+  <div class="k" style="left:78%;bottom:44%;width:6cqw;height:6cqw;font-size:2.4cqw">2</div>
+  <div class="k" style="left:85%;bottom:44%;width:6cqw;height:6cqw;font-size:2.4cqw">3</div>
+  <div class="k" style="left:92%;bottom:44%;width:6cqw;height:6cqw;font-size:2.4cqw">4</div>
+
+  <!-- esc -->
+  <div class="k" style="left:91%;bottom:55%;width:7cqw;height:5cqw;font-size:1.8cqw">ESC</div>
+</div>
+</body>
+</html>

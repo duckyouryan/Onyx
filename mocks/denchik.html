@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Режим Денчика — только F-клавиши</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    margin: 0;
+    background: #000;
+    font-family: -apple-system, "SF Pro Display", Arial, sans-serif;
+    color: #CFCFCF;
+  }
+
+  .screen {
+    position: relative;
+    width: min(1024px, 100vw);
+    aspect-ratio: 4 / 3;
+    background: #151515;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+
+  .watermark {
+    position: absolute;
+    left: 50%;
+    top: 44%;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    font-size: 4cqw;
+    font-weight: 700;
+    letter-spacing: .35em;
+    text-indent: .35em;
+    color: #262626;
+    user-select: none;
+  }
+
+  .row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    gap: .4cqw;
+    padding: 0 .4cqw .4cqw;
+  }
+
+  .key {
+    height: 8cqw;
+    background: #202020;
+    border-radius: .6cqw;
+    display: flex;
+  }
+
+  .esc {
+    flex: 1.5 1 0;
+    align-items: flex-end;
+    justify-content: flex-start;
+    padding: 0 0 .9cqw .8cqw;
+    font-size: 1.4cqw;
+    line-height: 1;
+  }
+
+  .f {
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .5cqw;
+  }
+
+  .f .label {
+    font-size: 2.6cqw;
+    line-height: 1;
+  }
+
+  .f .hint {
+    height: 1.2cqw;
+    font-size: 1.2cqw;
+    line-height: 1.2cqw;
+    color: #8a8a8a;
+  }
+
+  .menu {
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .menu .circle {
+    width: 3.2cqw;
+    height: 3.2cqw;
+    border: .4cqw solid #fff;
+    border-radius: 50%;
+  }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <div class="watermark">ТОЛЬКО F-КЛАВИШИ</div>
+
+    <div class="row">
+      <div class="key esc"><span>esc</span></div>
+
+      <div class="key f"><div class="label">F1</div><div class="hint">☀−</div></div>
+      <div class="key f"><div class="label">F2</div><div class="hint">☀+</div></div>
+      <div class="key f"><div class="label">F3</div><div class="hint">&nbsp;</div></div>
+      <div class="key f"><div class="label">F4</div><div class="hint">&nbsp;</div></div>
+      <div class="key f"><div class="label">F5</div><div class="hint">&nbsp;</div></div>
+      <div class="key f"><div class="label">F6</div><div class="hint">&nbsp;</div></div>
+      <div class="key f"><div class="label">F7</div><div class="hint">prev</div></div>
+      <div class="key f"><div class="label">F8</div><div class="hint">play</div></div>
+      <div class="key f"><div class="label">F9</div><div class="hint">next</div></div>
+      <div class="key f"><div class="label">F10</div><div class="hint">mute</div></div>
+      <div class="key f"><div class="label">F11</div><div class="hint">vol−</div></div>
+      <div class="key f"><div class="label">F12</div><div class="hint">vol+</div></div>
+
+      <div class="key menu"><div class="circle"></div></div>
+    </div>
+  </div>
+</body>
+</html>

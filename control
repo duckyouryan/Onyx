@@ -1,6 +1,6 @@
 Package: com.fuckyouryan.onyx
 Name: Onyx
-Version: 0.0.1
+Version: 1.0
 Architecture: iphoneos-arm
 Description: Bluetooth HID keyboard and trackpad
 Maintainer: fuckyouryan

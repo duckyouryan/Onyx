@@ -12,6 +12,8 @@
 
 void ox_set_name(const char *name);
 int ox_session(int client, int bursts);
+int ox_quit_requested(void);
+void ox_restore_all(void);
 
 static int listen_fd = -1;
 
@@ -55,6 +57,7 @@ int main(void)
 	signal(SIGTERM, on_stop);
 	signal(SIGINT, on_stop);
 	signal(SIGHUP, SIG_IGN);
+	ox_restore_all();
 	unlink("/var/run/onyx.sock");
 	listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (listen_fd < 0) return 1;
@@ -75,6 +78,7 @@ int main(void)
 		take_preface(client);
 		ox_session(client, 0);
 		close(client);
+		if (ox_quit_requested()) break;
 	}
 	return 0;
 }

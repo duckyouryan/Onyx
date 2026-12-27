@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Презентационный пульт — экранная клавиатура</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    margin: 0;
+    background: #000;
+    font-family: -apple-system, "SF Pro Display", Arial, sans-serif;
+  }
+
+  .screen {
+    position: relative;
+    width: min(1024px, 100vw);
+    aspect-ratio: 4 / 3;
+    background: #151515;
+    overflow: hidden;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    color: #CFCFCF;
+    font-family: -apple-system, "SF Pro Display", Arial, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .key {
+    position: relative;
+    background: #202020;
+    border-radius: .6cqw;
+    color: #CFCFCF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Пустая тёмная зона сверху (в приложении здесь тачпад-указатель) */
+  .spacer { flex: 1; }
+
+  .keyboard {
+    display: flex;
+    flex-direction: column;
+    gap: .5cqw;
+    padding: 0 .5cqw .5cqw;
+  }
+
+  /* Служебная строка */
+  .service-row {
+    display: flex;
+    gap: .5cqw;
+    height: 5cqw;
+  }
+
+  .service-key { font-size: 2cqw; }
+
+  .esc-key { flex: 0 0 15cqw; }
+
+  .black-key {
+    flex: 1;
+    gap: .8cqw;
+    font-size: 1.8cqw;
+  }
+
+  .black-icon {
+    width: 2.6cqw;
+    height: 1.8cqw;
+    background: #000;
+    border: 1px solid #3d3d3d;
+    border-radius: .3cqw;
+    flex: none;
+  }
+
+  .menu-key { flex: 0 0 15cqw; }
+
+  .menu-circle {
+    width: 2.4cqw;
+    height: 2.4cqw;
+    border-radius: 50%;
+    border: .5cqw solid #CFCFCF;
+    flex: none;
+  }
+
+  /* Гигантские стрелки */
+  .arrows-row {
+    display: flex;
+    gap: .5cqw;
+    height: 26cqw;
+  }
+
+  .arrow-key { flex: 1; }
+
+  .arrow {
+    font-size: 10cqw;
+    line-height: 1;
+    color: #CFCFCF;
+    transform: translateY(-.8cqw);
+  }
+
+  .arrow-label {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1.4cqw;
+    text-align: center;
+    font-size: 1.7cqw;
+    color: #8a8a8a;
+    letter-spacing: .02em;
+  }
+
+  /* Тонкая строка утилит */
+  .utility-row {
+    display: flex;
+    gap: .5cqw;
+    height: 6cqw;
+  }
+
+  .util-key {
+    flex: 1;
+    font-size: 2cqw;
+  }
+</style>
+</head>
+<body>
+  <main class="screen" aria-label="Экранная клавиатура: презентационный пульт">
+    <div class="spacer"></div>
+
+    <div class="keyboard">
+      <div class="service-row">
+        <div class="key service-key esc-key">Esc</div>
+        <div class="key service-key black-key"><span class="black-icon" aria-hidden="true"></span><span>чёрн.</span></div>
+        <div class="key service-key menu-key"><span class="menu-circle" aria-hidden="true"></span></div>
+      </div>
+
+      <div class="arrows-row">
+        <div class="key arrow-key">
+          <span class="arrow" aria-hidden="true">◀</span>
+          <span class="arrow-label">назад / пред. слайд</span>
+        </div>
+        <div class="key arrow-key">
+          <span class="arrow" aria-hidden="true">▶</span>
+          <span class="arrow-label">вперёд / след. слайд</span>
+        </div>
+      </div>
+
+      <div class="utility-row">
+        <div class="key util-key">PgUp</div>
+        <div class="key util-key">PgDn</div>
+        <div class="key util-key">Home</div>
+        <div class="key util-key">End</div>
+        <div class="key util-key">.</div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

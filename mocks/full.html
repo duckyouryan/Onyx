@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Полная клавиатура</title>
+<style>
+  * { box-sizing: border-box; }
+  body { display: grid; place-items: center; min-height: 100vh; margin: 0; background: #000; font-family: -apple-system, "SF Pro Display", Arial, sans-serif; color: #CFCFCF; }
+  .screen { position: relative; width: min(1024px, 100vw); aspect-ratio: 4/3; background: #151515; overflow: hidden; container-type: inline-size; }
+  .kb { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: .4cqw; padding: 0 .35cqw .35cqw; }
+  .row { display: flex; gap: .4cqw; }
+  .k { flex: 1; height: 6.4cqw; background: #202020; border-radius: .6cqw; position: relative; font-size: 2.2cqw; line-height: 1; color: #CFCFCF; }
+  .w15 { flex: 1.5; }
+  .w175 { flex: 1.75; }
+  .w225 { flex: 2.25; }
+  .w125 { flex: 1.25; }
+  .w5 { flex: 5; }
+  .s { position: absolute; font-size: 2.2cqw; line-height: 1; }
+  .tl { left: 1cqw; top: .75cqw; }
+  .tr { right: 1cqw; top: .75cqw; }
+  .bl { left: 1cqw; bottom: .75cqw; }
+  .br { right: 1cqw; bottom: .75cqw; }
+  .ct { left: 0; right: 0; top: .75cqw; text-align: center; }
+  .cb { left: 0; right: 0; bottom: .75cqw; text-align: center; }
+  .ctr { display: flex; align-items: center; justify-content: center; font-size: 2cqw; }
+  .sm { font-size: 1.9cqw; }
+  .modlab { left: .75cqw; bottom: .7cqw; font-size: 1.4cqw; }
+  .menu { display: grid; place-items: center; }
+  .ring { width: 3.4cqw; height: 3.4cqw; border: .38cqw solid #F2F2F2; border-radius: 50%; }
+  .dot { position: absolute; left: 1cqw; top: .8cqw; width: .6cqw; height: .6cqw; border-radius: 50%; background: #6A6A6A; }
+  .bump { position: absolute; left: 50%; transform: translateX(-50%); bottom: .55cqw; width: 28%; height: .25cqw; border-radius: 999px; background: #404040; }
+  .arrows { flex: 3; height: 6.4cqw; display: flex; flex-direction: column; gap: .4cqw; }
+  .arow { flex: 1; display: flex; gap: .4cqw; }
+  .akey { flex: 1; background: #202020; border-radius: .6cqw; display: grid; place-items: center; font-size: 1.7cqw; line-height: 1; color: #CFCFCF; }
+  .asp { flex: 1; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="kb">
+
+    <div class="row">
+      <div class="k w15"><span class="s bl">esc</span></div>
+      <div class="k ctr">F1</div>
+      <div class="k ctr">F2</div>
+      <div class="k ctr">F3</div>
+      <div class="k ctr">F4</div>
+      <div class="k ctr">F5</div>
+      <div class="k ctr">F6</div>
+      <div class="k ctr">F7</div>
+      <div class="k ctr">F8</div>
+      <div class="k ctr">F9</div>
+      <div class="k ctr">F10</div>
+      <div class="k ctr">F11</div>
+      <div class="k ctr">F12</div>
+      <div class="k menu"><span class="ring"></span></div>
+    </div>
+
+    <div class="row">
+      <div class="k"><span class="s tl">~</span><span class="s tr">Ё</span><span class="s bl">`</span></div>
+      <div class="k"><span class="s tl">!</span><span class="s bl">1</span></div>
+      <div class="k"><span class="s tl">@</span><span class="s tr">&quot;</span><span class="s bl">2</span></div>
+      <div class="k"><span class="s tl">#</span><span class="s tr">№</span><span class="s bl">3</span></div>
+      <div class="k"><span class="s tl">$</span><span class="s tr">;</span><span class="s bl">4</span></div>
+      <div class="k"><span class="s tl">%</span><span class="s bl">5</span></div>
+      <div class="k"><span class="s tl">^</span><span class="s tr">:</span><span class="s bl">6</span></div>
+      <div class="k"><span class="s tl">&amp;</span><span class="s tr">?</span><span class="s bl">7</span></div>
+      <div class="k"><span class="s tl">*</span><span class="s bl">8</span></div>
+      <div class="k"><span class="s tl">(</span><span class="s bl">9</span></div>
+      <div class="k"><span class="s tl">)</span><span class="s bl">0</span></div>
+      <div class="k"><span class="s ct">_</span><span class="s cb">-</span></div>
+      <div class="k"><span class="s ct">+</span><span class="s cb">=</span></div>
+      <div class="k w15"><span class="s br">⌫</span></div>
+    </div>
+
+    <div class="row">
+      <div class="k w15"><span class="s bl">tab</span></div>
+      <div class="k"><span class="s tl">Q</span><span class="s br">Й</span></div>
+      <div class="k"><span class="s tl">W</span><span class="s br">Ц</span></div>
+      <div class="k"><span class="s tl">E</span><span class="s br">У</span></div>
+      <div class="k"><span class="s tl">R</span><span class="s br">К</span></div>
+      <div class="k"><span class="s tl">T</span><span class="s br">Е</span></div>
+      <div class="k"><span class="s tl">Y</span><span class="s br">Н</span></div>
+      <div class="k"><span class="s tl">U</span><span class="s br">Г</span></div>
+      <div class="k"><span class="s tl">I</span><span class="s br">Ш</span></div>
+      <div class="k"><span class="s tl">O</span><span class="s br">Щ</span></div>
+      <div class="k"><span class="s tl">P</span><span class="s br">З</span></div>
+      <div class="k"><span class="s tl">[</span><span class="s tr">{</span><span class="s br">Х</span></div>
+      <div class="k"><span class="s tl">]</span><span class="s tr">}</span><span class="s br">Ъ</span></div>
+      <div class="k"><span class="s tl">|</span><span class="s tr">/</span><span class="s bl">\</span></div>
+    </div>
+
+    <div class="row">
+      <div class="k w175"><span class="dot"></span><span class="s bl">⇪</span></div>
+      <div class="k"><span class="s tl">A</span><span class="s br">Ф</span></div>
+      <div class="k"><span class="s tl">S</span><span class="s br">Ы</span></div>
+      <div class="k"><span class="s tl">D</span><span class="s br">В</span></div>
+      <div class="k"><span class="s tl">F</span><span class="s br">А</span><span class="bump"></span></div>
+      <div class="k"><span class="s tl">G</span><span class="s br">П</span></div>
+      <div class="k"><span class="s tl">H</span><span class="s br">Р</span></div>
+      <div class="k"><span class="s tl">J</span><span class="s br">О</span><span class="bump"></span></div>
+      <div class="k"><span class="s tl">K</span><span class="s br">Л</span></div>
+      <div class="k"><span class="s tl">L</span><span class="s br">Д</span></div>
+      <div class="k"><span class="s tl">;</span><span class="s tr">:</span><span class="s br">Ж</span></div>
+      <div class="k"><span class="s tl">'</span><span class="s tr">&quot;</span><span class="s br">Э</span></div>
+      <div class="k w175"><span class="s br">⏎</span></div>
+    </div>
+
+    <div class="row">
+      <div class="k w225"><span class="s bl">⇧</span></div>
+      <div class="k"><span class="s tl">Z</span><span class="s br">Я</span></div>
+      <div class="k"><span class="s tl">X</span><span class="s br">Ч</span></div>
+      <div class="k"><span class="s tl">C</span><span class="s br">С</span></div>
+      <div class="k"><span class="s tl">V</span><span class="s br">М</span></div>
+      <div class="k"><span class="s tl">B</span><span class="s br">И</span></div>
+      <div class="k"><span class="s tl">N</span><span class="s br">Т</span></div>
+      <div class="k"><span class="s tl">M</span><span class="s br">Ь</span></div>
+      <div class="k"><span class="s tl">,</span><span class="s tr">&lt;</span><span class="s br">Б</span></div>
+      <div class="k"><span class="s tl">.</span><span class="s tr">&gt;</span><span class="s br">Ю</span></div>
+      <div class="k"><span class="s tl">?</span><span class="s tr">,</span><span class="s bl">/</span><span class="s br">.</span></div>
+      <div class="k w225"><span class="s br">⇧</span></div>
+    </div>
+
+    <div class="row">
+      <div class="k"><span class="s tr sm">fn</span><span class="s bl sm">○</span></div>
+      <div class="k"><span class="s tr sm">⌃</span><span class="s modlab">control</span></div>
+      <div class="k"><span class="s tr sm">⌥</span><span class="s modlab">option</span></div>
+      <div class="k w125"><span class="s tr sm">⌘</span><span class="s modlab">command</span></div>
+      <div class="k w5"></div>
+      <div class="k w125"><span class="s tr sm">⌘</span><span class="s modlab">command</span></div>
+      <div class="k"><span class="s tr sm">⌥</span><span class="s modlab">option</span></div>
+      <div class="arrows">
+        <div class="arow">
+          <span class="asp"></span>
+          <div class="akey">▲</div>
+          <span class="asp"></span>
+        </div>
+        <div class="arow">
+          <div class="akey">◀</div>
+          <div class="akey">▼</div>
+          <div class="akey">▶</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>
